@@ -1,55 +1,46 @@
 """
 Zero-Knowledge Password Authentication Protocol (SRP-6a)
-Interactive Web Demonstration Portal (RFC 5054 / Streamlit)
-Dissertation Topic: Breach-Immune Client-Server Identity Verification
+Interactive Cybersecurity Research Dashboard (RFC 5054 / RFC 2945 / Streamlit)
 """
 
+import json
 import time
 import secrets
-import streamlit as st
 import pandas as pd
+import streamlit as st
 import srp_params as params
 from srp_client import SRPClient
-from srp_server import SRPDatabase, SRPServerSession
-from attack_simulator import AttackSimulator, ROCKYOU_SAMPLE_WORDLIST
+from srp_server import (
+    InvalidSessionError,
+    RateLimitExceededError,
+    RateLimiter,
+    SRPDatabase,
+    SRPServerSession,
+    SessionManager,
+)
+from attack_simulator import AttackSimulator
 from benchmark import AuthBenchmark
 
 st.set_page_config(
-    page_title="SRP-6a Zero-Knowledge Authentication System",
+    page_title="SRP-6a Authentication & Security Audit Lab",
     page_icon="🛡️",
     layout="wide",
-    initial_sidebar_state="expanded"
+    initial_sidebar_state="expanded",
 )
 
-# Custom Styling for Academic/Cybersecurity UI
-st.markdown("""
+st.markdown(
+    """
 <style>
     .main-header {
-        font-size: 2.1rem;
+        font-size: 2.0rem;
         font-weight: 700;
         color: #1E3A8A;
-        margin-bottom: 0px;
+        margin-bottom: 2px;
     }
     .sub-header {
-        font-size: 1.05rem;
+        font-size: 1.0rem;
         color: #4B5563;
-        margin-bottom: 20px;
-    }
-    .metric-card {
-        background-color: #F8FAFC;
-        border: 1px solid #E2E8F0;
-        border-radius: 8px;
-        padding: 14px;
-        margin-bottom: 10px;
-    }
-    .crypto-box {
-        font-family: 'Courier New', Courier, monospace;
-        background-color: #0F172A;
-        color: #38BDF8;
-        padding: 12px;
-        border-radius: 6px;
-        font-size: 0.85rem;
-        word-break: break-all;
+        margin-bottom: 18px;
     }
     .math-pill {
         display: inline-block;
@@ -59,498 +50,541 @@ st.markdown("""
         border-radius: 4px;
         font-weight: 600;
         font-size: 0.82rem;
-        margin: 2px;
+        margin: 2px 0;
         border: 1px solid #BFDBFE;
     }
-    .success-pill {
-        display: inline-block;
-        background-color: #ECFDF5;
-        color: #047857;
-        padding: 3px 8px;
-        border-radius: 4px;
-        font-weight: 600;
-        font-size: 0.82rem;
-        border: 1px solid #A7F3D0;
-    }
-    .danger-pill {
-        display: inline-block;
-        background-color: #FEF2F2;
-        color: #B91C1C;
-        padding: 3px 8px;
-        border-radius: 4px;
-        font-weight: 600;
-        font-size: 0.82rem;
-        border: 1px solid #FECACA;
-    }
 </style>
-""", unsafe_allow_html=True)
+""",
+    unsafe_allow_html=True,
+)
 
 
 @st.cache_resource
-def get_database():
-    """Singleton database handle for the Streamlit application."""
+def get_server_components():
+    """Singleton database, rate limiter, and session manager for the Streamlit server."""
     db = SRPDatabase("srp_app.db")
-    # Pre-populate sample accounts if empty
+    rate_limiter = RateLimiter(max_attempts=5, window_seconds=60.0)
+    session_manager = SessionManager(default_ttl_seconds=1800.0)
     if not db.get_user("alice_crypto"):
         u1, s1, v1 = SRPClient.generate_registration_bundle("alice_crypto", "ZeroKnowledge2026!")
         db.register_user(u1, s1, v1)
-    if not db.get_user("bob_admin"):
-        u2, s2, v2 = SRPClient.generate_registration_bundle("bob_admin", "password")
+    if not db.get_user("bob_weak"):
+        u2, s2, v2 = SRPClient.generate_registration_bundle("bob_weak", "password")
         db.register_user(u2, s2, v2)
-    return db
+    return db, rate_limiter, session_manager
 
 
-db = get_database()
+db, rate_limiter, session_manager = get_server_components()
 attack_sim = AttackSimulator(db)
 
 # Session state initialization
-if "authenticated_user" not in st.session_state:
-    st.session_state.authenticated_user = None
-if "session_key" not in st.session_state:
-    st.session_state.session_key = None
-if "session_token" not in st.session_state:
-    st.session_state.session_token = None
-if "client_instance" not in st.session_state:
-    st.session_state.client_instance = None
-if "server_instance" not in st.session_state:
-    st.session_state.server_instance = None
-if "last_handshake_log" not in st.session_state:
-    st.session_state.last_handshake_log = []
+for key, default in [
+    ("authenticated_user", None),
+    ("session_token", None),
+    ("client_instance", None),
+    ("last_handshake_log", []),
+    ("last_enc_payload", None),
+    ("last_reg_trace", None),
+    ("attack_suite_results", None),
+    ("bench_results", None),
+]:
+    if key not in st.session_state:
+        st.session_state[key] = default
+
+# Validate active token on each rerun so expired/revoked sessions clear automatically
+if st.session_state.session_token:
+    try:
+        session_manager.validate_session(st.session_state.session_token)
+    except InvalidSessionError:
+        st.session_state.authenticated_user = None
+        st.session_state.session_token = None
+        st.session_state.client_instance = None
 
 # --- SIDEBAR ---
 with st.sidebar:
-    st.image("https://img.icons8.com/color/96/shield.png", width=64)
-    st.markdown("### SRP-6a Zero-Knowledge Auth")
-    st.caption("RFC 5054 | NIST FIPS 180-4 | 2048-bit BigInt")
+    st.markdown("### 🛡️ SRP-6a Research Lab")
+    st.caption("RFC 5054 2048-bit | SHA-256 | HKDF | AES-GCM-256")
     st.divider()
 
-    st.markdown("**System Cryptographic Parameters**")
-    st.markdown("- **Safe Prime Modulus ($N$):** 2048-bit Group")
-    st.markdown("- **Primitive Generator ($g$):** `2`")
-    st.markdown("- **Cryptographic Hash ($H$):** SHA-256 (256-bit)")
-    st.markdown("- **Multiplier ($k$):** $H(N, g)$")
-    st.markdown("- **Session Encryption:** AES-GCM-256")
+    st.markdown("**Cryptographic Parameters**")
+    st.markdown("- **Group Modulus ($N$):** RFC 5054 2048-bit Safe Prime")
+    st.markdown("- **Generator ($g$):** `2`")
+    st.markdown("- **Hash ($H$):** SHA-256 (256-bit)")
+    st.markdown("- **KDF:** HKDF-SHA256 (RFC 5869)")
+    st.markdown("- **Session Cipher:** AES-GCM-256 (96-bit unique nonce)")
     st.divider()
 
     st.markdown("**Active Session Status**")
-    if st.session_state.authenticated_user:
-        st.success(f"Authenticated: **{st.session_state.authenticated_user}**")
-        st.caption(f"Token: `{st.session_state.session_token[:16]}...`")
-        if st.button("🚪 Terminate Session", use_container_width=True):
-            st.session_state.authenticated_user = None
-            st.session_state.session_key = None
-            st.session_state.session_token = None
-            st.session_state.client_instance = None
-            st.session_state.server_instance = None
-            st.rerun()
+    if st.session_state.authenticated_user and st.session_state.session_token:
+        try:
+            rec = session_manager.validate_session(st.session_state.session_token)
+            remaining = max(0, int(rec.expires_at - time.time()))
+            st.success(f"Authenticated: **{rec.username}**")
+            st.caption(f"Token: `{st.session_state.session_token[:16]}...`")
+            st.caption(f"TTL remaining: `{remaining}s`")
+            if st.button("🚪 Logout & Revoke Session", width="stretch"):
+                session_manager.revoke_session(st.session_state.session_token)
+                if st.session_state.client_instance:
+                    st.session_state.client_instance.logout()
+                st.session_state.authenticated_user = None
+                st.session_state.session_token = None
+                st.session_state.client_instance = None
+                st.session_state.last_enc_payload = None
+                st.rerun()
+        except InvalidSessionError:
+            st.warning("Session expired or revoked.")
     else:
         st.info("No active authenticated session.")
 
     st.divider()
-    if st.button("🔄 Reset / Populate Sample DB", use_container_width=True):
+    if st.button("🔄 Reset Demo DB & Rate Limits", width="stretch"):
         db.clear_database()
+        rate_limiter.reset()
         u1, s1, v1 = SRPClient.generate_registration_bundle("alice_crypto", "ZeroKnowledge2026!")
         db.register_user(u1, s1, v1)
-        u2, s2, v2 = SRPClient.generate_registration_bundle("bob_admin", "password")
+        u2, s2, v2 = SRPClient.generate_registration_bundle("bob_weak", "password")
         db.register_user(u2, s2, v2)
-        st.success("Database restored to default demo state.")
+        st.success("Demo DB (`alice_crypto`, `bob_weak`) & rate limiter reset.")
         st.rerun()
 
-
 # --- HEADER ---
-st.markdown("<div class='main-header'>Zero-Knowledge Password Authentication (SRP-6a)</div>", unsafe_allow_html=True)
-st.markdown("<div class='sub-header'>Breach-Immune Client-Server Identity Verification & Discrete Logarithm Cryptographic Proofs</div>", unsafe_allow_html=True)
+st.markdown(
+    "<div class='main-header'>SRP-6a Password-Authenticated Key Exchange & Security Lab</div>",
+    unsafe_allow_html=True,
+)
+st.markdown(
+    "<div class='sub-header'>RFC 5054 2048-Bit Safe Prime Group | Mutual Authentication | AES-GCM-256 | Honest Empirical Audit</div>",
+    unsafe_allow_html=True,
+)
 
-# Navigation Tabs
 tabs = st.tabs([
-    "🔐 1. Live Handshake & Login",
-    "🏴‍☠️ 2. Hacker Database Dump Lab",
-    "🛡️ 3. Threat Model & MitM Suite",
-    "📊 4. Performance Benchmarks",
-    "📚 5. Mathematical Proofs & Defense Q&A"
+    "🏠 1. Overview & Protocol",
+    "🔐 2. Auth, Handshake & Messaging",
+    "🗄️ 3. Verifier DB Inspection",
+    "⚔️ 4. Attack Simulation Lab (12)",
+    "📊 5. Performance Benchmarks",
+    "📚 6. Security Audit & Findings",
 ])
 
 # ==============================================================================
-# TAB 1: LIVE HANDSHAKE & LOGIN
+# TAB 1: PROJECT OVERVIEW
 # ==============================================================================
 with tabs[0]:
+    st.subheader("1. Project Overview & Architectural Specification")
+    col_ov1, col_ov2 = st.columns([3, 2], gap="large")
+    with col_ov1:
+        st.markdown(
+            """
+            This cybersecurity research implementation realizes an **Augmented Password-Authenticated Key Exchange (aPAKE)**
+            system built on **SRP-6a** (IETF RFC 2945 / RFC 5054) over a 2048-bit safe prime group ($N = 2q + 1, g = 2$)
+            with **SHA-256**, **HKDF-SHA256**, and **AES-GCM-256**.
+
+            **Core Security Architecture:**
+            1. **Client-Side Verifier Generation:** During registration, the client computes $x = H(s \\parallel H(I \\parallel \\text{':'} \\parallel P))$ and $v = g^x \\bmod N$, transmitting only $(I, s, v)$ to the server.
+            2. **Zero Password on the Wire:** Neither the plaintext password $P$ nor $x$ is sent during authentication.
+            3. **Mutual Authentication ($M_1, M_2$):** Client proves knowledge of $x$ via $M_1$, and server proves possession of verifier $v$ via $M_2$—preventing rogue/phishing servers.
+            4. **Session Lifecycle & Protected Routes:** Unpredictable 256-bit tokens with explicit TTL, rate limiting, and nonce-unique AES-GCM-256 encryption.
+            """
+        )
+    with col_ov2:
+        st.info(
+            "**Important Cryptographic Distinction**\n\n"
+            "SRP-6a is an **aPAKE**, not a formal zero-knowledge proof for low-entropy secrets. "
+            "While it prevents password exposure on the wire and prevents *direct impersonation* from a stolen verifier $v$, "
+            "an attacker who steals $(s, v)$ **can** perform offline dictionary guessing by computing candidate verifiers $v' = g^{x'} \\bmod N$. "
+            "Protection against offline guessing depends on the 2048-bit modular exponentiation cost and password entropy."
+        )
+
+    st.markdown("#### Protocol Flow Diagram")
+    st.code(
+        """Client Prover (knows P)                                      Server Verifier (stores s, v)
+  |                                                                     |
+  |-- 1. Client Hello: (I, A = g^a mod N) ----------------------------->|  Validate 0 < A < N, rate limit
+  |<-- 2. Server Challenge: (s, B = (k*v + g^b) mod N) -----------------|  Anti-enumeration dummy if unknown
+  |  u = H(PAD(A) | PAD(B)), S_c = (B - k*g^x)^(a + ux) mod N           |  u = H(PAD(A) | PAD(B)), S_s = (A*v^u)^b mod N
+  |  K = H(PAD(S_c)), M1 = H(H(N)^H(g) | H(I) | s | A | B | K)          |  K = H(PAD(S_s))
+  |-- 3. Client Proof: M1 --------------------------------------------->|  Constant-time verify M1, issue token
+  |<-- 4. Server Mutual Proof: M2 = H(PAD(A) | M1 | K) + Token ---------|  Scrub ephemeral (b, v, S)
+  |  Constant-time verify M2, scrub (a, S, P)                           |
+  |==================== AES-GCM-256 Channel (HKDF(K)) ==================|  Unique 96-bit nonces + AAD""",
+        language="text",
+    )
+
+# ==============================================================================
+# TAB 2: REGISTRATION, AUTHENTICATION, HANDSHAKE VISUALIZATION & MESSAGING
+# ==============================================================================
+with tabs[1]:
     col_reg, col_auth = st.columns([1, 1], gap="large")
 
     with col_reg:
-        st.subheader("Step A: Client Registration")
-        st.caption("Under SRP-6a, the user's password never leaves the browser. The server only receives salt and verifier v = g^x mod N.")
+        st.subheader("2. User Registration")
+        st.caption("Server stores only (username, salt, verifier v). Duplicate usernames are strictly rejected.")
 
         with st.form("reg_form"):
             reg_user = st.text_input("New Username", value="charlie_researcher")
             reg_pw = st.text_input("New Password", value="SecurePassphrase#2026", type="password")
-            submit_reg = st.form_submit_button("⚡ Register with Zero-Knowledge Verifier", use_container_width=True)
+            submit_reg = st.form_submit_button("⚡ Register User (Verifier Only)", width="stretch")
 
             if submit_reg:
-                if not reg_user or not reg_pw:
-                    st.error("Please provide both username and password.")
-                else:
+                try:
                     t0 = time.perf_counter()
                     u, salt, v = SRPClient.generate_registration_bundle(reg_user, reg_pw)
                     success = db.register_user(u, salt, v)
-                    elapsed = (time.perf_counter() - t0) * 1000
-
+                    elapsed = (time.perf_counter() - t0) * 1000.0
                     if success:
-                        st.success(f"User '{u}' successfully registered in {elapsed:.2f} ms!")
-                        with st.expander("🔍 View Client-Side Cryptographic Computation", expanded=True):
-                            st.markdown(f"- **Generated Salt ($s$):** `{salt.hex()}`")
-                            st.markdown(f"- **Derived Private Exponent ($x$):** `$H(salt, P)$` = `{hex(params.compute_x(salt, reg_pw, reg_user))[:24]}...`")
-                            st.markdown(f"- **Generated Mathematical Verifier ($v = g^x \\bmod N$):**")
-                            st.code(hex(v), language="text")
-                            st.info("Notice: The server stored ONLY the salt and verifier v. Even if the database is stolen right now, your password cannot be recovered!")
+                        x_preview = params.compute_x(salt, reg_pw, reg_user)
+                        st.session_state.last_reg_trace = {
+                            "username": u,
+                            "salt_hex": salt.hex(),
+                            "x_hex_prefix": hex(x_preview)[:28] + "...",
+                            "v_hex": hex(v),
+                            "elapsed_ms": elapsed,
+                        }
+                        st.success(f"User '{u}' registered in {elapsed:.2f} ms (salt + 2048-bit verifier stored).")
                     else:
-                        st.error("Failed to register user.")
+                        st.error(f"Registration rejected: username '{u}' already exists (overwrite prevented).")
+                except ValueError as exc:
+                    st.error(f"Validation error: {exc}")
+
+        if st.session_state.last_reg_trace:
+            tr = st.session_state.last_reg_trace
+            with st.expander("🔍 Client-Side Registration Trace", expanded=False):
+                st.markdown(f"- **Username ($I$):** `{tr['username']}`")
+                st.markdown(f"- **128-bit Random Salt ($s$):** `{tr['salt_hex']}`")
+                st.markdown(f"- **Client-Only Exponent ($x$):** `{tr['x_hex_prefix']}` *(discarded, never sent)*")
+                st.markdown("- **Stored Verifier ($v = g^x \\bmod N$):**")
+                st.code(tr["v_hex"], language="text")
 
     with col_auth:
-        st.subheader("Step B: Interactive Zero-Knowledge Login")
-        st.caption("Prove possession of the password without ever sending it or its hash over the wire.")
+        st.subheader("3 & 5. SRP-6a Login & Mutual Authentication")
+        st.caption("Test valid login, wrong password, unknown user anti-enumeration, or rogue server M2 failure.")
 
         with st.form("login_form"):
             login_user = st.text_input("Username", value="alice_crypto")
             login_pw = st.text_input("Password", value="ZeroKnowledge2026!", type="password")
-            demo_wrong = st.checkbox("Simulate Typo / Wrong Password Guess")
-            submit_login = st.form_submit_button("🚀 Initiate SRP-6a Zero-Knowledge Handshake", use_container_width=True)
+            ttl_sec = st.number_input("Session TTL (seconds)", min_value=5, max_value=3600, value=1800)
+            col_chk1, col_chk2 = st.columns(2)
+            demo_wrong = col_chk1.checkbox("Simulate Wrong Password")
+            demo_rogue = col_chk2.checkbox("Simulate Rogue Server (Tamper M2)")
+            submit_login = st.form_submit_button("🚀 Run SRP-6a Mutual Handshake", width="stretch")
 
             if submit_login:
                 actual_pw = "WrongPasswordGuess!" if demo_wrong else login_pw
                 handshake_log = []
+                t_start = time.perf_counter()
 
-                t_total_start = time.perf_counter()
-
-                # Phase 1: Client Init
-                client = SRPClient(login_user, actual_pw)
-                u_req, A = client.start_authentication()
-                handshake_log.append({
-                    "step": "1. Client Hello",
-                    "sender": "Client -> Server",
-                    "payload": f"Username: '{u_req}', Ephemeral Public Key A = g^a mod N ({A.bit_length()}-bit BigInt)",
-                    "wire_data": f"A = {hex(A)[:32]}...",
-                    "notes": "Password never sent. a is an ephemeral random 256-bit scalar."
-                })
-
-                # Phase 2: Server Challenge
-                server = SRPServerSession(db)
                 try:
+                    client = SRPClient(login_user, actual_pw)
+                    u_req, A = client.start_authentication()
+                    handshake_log.append({
+                        "step": "1. Client Hello",
+                        "sender": "Client -> Server",
+                        "payload": f"Identity '{u_req}', Ephemeral A = g^a mod N ({A.bit_length()}-bit)",
+                        "wire_data": f"A = {hex(A)[:36]}...",
+                        "notes": "Password P never leaves client; scalar a is 256-bit random.",
+                    })
+
+                    server = SRPServerSession(
+                        db,
+                        rate_limiter=rate_limiter,
+                        session_manager=session_manager,
+                        session_ttl=float(ttl_sec),
+                    )
                     s_salt, B = server.handle_client_init(u_req, A)
                     handshake_log.append({
                         "step": "2. Server Challenge",
                         "sender": "Server -> Client",
-                        "payload": f"Salt s (16 bytes), Ephemeral Public Key B = (k*v + g^b) mod N ({B.bit_length()}-bit BigInt)",
-                        "wire_data": f"Salt = {s_salt.hex()}, B = {hex(B)[:32]}...",
-                        "notes": "Server uses stored verifier v and fresh ephemeral scalar b."
+                        "payload": f"Salt s (16B), Ephemeral B = (k*v + g^b) mod N ({B.bit_length()}-bit)",
+                        "wire_data": f"s = {s_salt.hex()}, B = {hex(B)[:36]}...",
+                        "notes": "Anti-enumeration: unknown users also receive a deterministic challenge.",
                     })
 
-                    # Phase 3: Client computes shared secret and evidence M1
                     M1 = client.process_challenge(s_salt, B)
+                    s_match_before_scrub = client.S == server.S
                     handshake_log.append({
                         "step": "3. Client Proof M1",
                         "sender": "Client -> Server",
-                        "payload": f"Evidence M1 = H(I, s, A, B, K) [32 bytes]",
+                        "payload": f"M1 = H(H(N)^H(g) | H(I) | s | A | B | K) [S_c == S_s: {s_match_before_scrub}]",
                         "wire_data": f"M1 = {M1.hex()}",
-                        "notes": f"Client computed S_c = (B - k*g^x)^(a + u*x) mod N and session key K. Equal to Server S?"
+                        "notes": f"Scrambler u = {hex(client.u)[:20]}...; K derived via SHA-256.",
                     })
 
-                    # Phase 4: Server verifies M1 and returns M2
                     auth_ok, M2, token = server.verify_client_evidence(M1)
-                    if auth_ok:
+                    if auth_ok and token:
+                        if demo_rogue:
+                            M2 = secrets.token_bytes(32)
                         handshake_log.append({
-                            "step": "4. Server Proof M2 & Token",
+                            "step": "4. Server Mutual Proof M2",
                             "sender": "Server -> Client",
-                            "payload": f"Mutual Evidence M2 = H(A, M1, K), Session Token",
-                            "wire_data": f"M2 = {M2.hex()}, Token = {token[:24]}...",
-                            "notes": "Server verified M1. Proved to client that server knows verifier v."
+                            "payload": "M2 = H(PAD(A) | M1 | K) + 256-bit Session Token",
+                            "wire_data": f"M2 = {M2.hex()}, Token = {token[:20]}...",
+                            "notes": "Rogue-server simulation tampered M2." if demo_rogue else "Server verified M1 in constant time and scrubbed (b, v, S).",
                         })
 
-                        # Phase 5: Client validates server proof M2
-                        client_ok = client.verify_server_evidence(M2)
-                        elapsed_handshake = (time.perf_counter() - t_total_start) * 1000
-
+                        client.verify_server_evidence(M2)
+                        elapsed_ms = (time.perf_counter() - t_start) * 1000.0
                         st.session_state.authenticated_user = login_user
-                        st.session_state.session_key = client.K
                         st.session_state.session_token = token
                         st.session_state.client_instance = client
-                        st.session_state.server_instance = server
                         st.session_state.last_handshake_log = handshake_log
-
-                        st.success(f"🎉 Mutual Authentication Complete in {elapsed_handshake:.2f} ms! Sub-15ms Latency Achieved!")
+                        st.success(f"Mutual Authentication Succeeded in {elapsed_ms:.2f} ms (local CPU). Ephemeral secrets scrubbed.")
                     else:
                         st.session_state.last_handshake_log = handshake_log
-                        st.error("❌ Authentication Failed: Server rejected evidence M1 (Invalid Password or Tampered Data).")
+                        st.error("Authentication failed: invalid credentials (generic rejection, no user/password leak).")
 
-                except KeyError as e:
-                    st.error(f"User '{login_user}' not found in database.")
-                except Exception as e:
-                    st.error(f"Handshake error: {e}")
+                except RateLimitExceededError as exc:
+                    st.error(f"🚫 Rate Limit Active: {exc}")
+                except PermissionError as exc:
+                    st.session_state.last_handshake_log = handshake_log
+                    if "token" in locals() and token:
+                        session_manager.revoke_session(token)
+                    st.error(f"🛡️ Mutual Auth Aborted Client-Side: {exc}")
+                except (ValueError, RuntimeError) as exc:
+                    st.error(f"Protocol validation error: {exc}")
 
-    # Display Handshake Inspector
     if st.session_state.last_handshake_log:
         st.divider()
-        st.subheader("🔍 Cryptographic Handshake Inspector (Packet-by-Packet)")
+        st.subheader("4. Cryptographic Handshake Visualization")
         for item in st.session_state.last_handshake_log:
-            with st.container():
-                c1, c2, c3 = st.columns([2, 4, 3])
-                c1.markdown(f"**{item['step']}**<br><span class='math-pill'>{item['sender']}</span>", unsafe_allow_html=True)
-                c2.markdown(f"{item['payload']}<br><code>{item['wire_data']}</code>", unsafe_allow_html=True)
-                c3.caption(item['notes'])
-                st.divider()
+            c1, c2, c3 = st.columns([2, 4, 3])
+            c1.markdown(f"**{item['step']}**<br><span class='math-pill'>{item['sender']}</span>", unsafe_allow_html=True)
+            c2.markdown(f"{item['payload']}<br><code>{item['wire_data']}</code>", unsafe_allow_html=True)
+            c3.caption(item["notes"])
 
-    # Post-Authentication Encrypted Messaging Channel
-    if st.session_state.authenticated_user and st.session_state.client_instance:
-        st.subheader("💬 Authenticated End-to-End Encrypted Session (AES-GCM-256)")
-        st.caption("Once authenticated via SRP-6a, both parties share the cryptographic key K = H(S) without ever transmitting it.")
+    st.divider()
+    st.subheader("6. Authenticated Encrypted Messaging (AES-GCM-256 + Nonce & Tag Protection)")
+    if st.session_state.authenticated_user and st.session_state.client_instance and st.session_state.session_token:
+        col_m1, col_m2 = st.columns([1, 1], gap="large")
+        with col_m1:
+            msg_input = st.text_input("Plaintext Message", value="Confidential SRP-6a Session Payload #101")
+            if st.button("🔒 Encrypt & Send via Protected Server Route", width="stretch"):
+                cli: SRPClient = st.session_state.client_instance
+                payload = cli.encrypt_session_message(msg_input)
+                st.session_state.last_enc_payload = payload
+                try:
+                    decrypted = session_manager.decrypt_protected_message(
+                        st.session_state.session_token,
+                        payload["nonce_hex"],
+                        payload["ciphertext_hex"],
+                    )
+                    st.code(f"Nonce (96-bit): {payload['nonce_hex']}\nCiphertext+Tag: {payload['ciphertext_hex']}", language="text")
+                    st.success(f"Server decrypted with HKDF-derived key: **'{decrypted}'**")
+                except Exception as exc:
+                    st.error(f"Decryption failed: {exc}")
 
-        col_msg1, col_msg2 = st.columns([1, 1])
-        with col_msg1:
-            test_plain = st.text_input("Plaintext Message to Server", value="Confidential project report payload #402")
-            if st.button("🔒 Encrypt & Send to Server via Secure Channel"):
-                client_inst: SRPClient = st.session_state.client_instance
-                server_inst: SRPServerSession = st.session_state.server_instance
-                enc = client_inst.encrypt_session_message(test_plain)
+        with col_m2:
+            st.markdown("**Inline AEAD Integrity & Replay Verification**")
+            if st.session_state.last_enc_payload:
+                p_last = st.session_state.last_enc_payload
+                c_t1, c_t2 = st.columns(2)
+                if c_t1.button("🧪 Replay Same Nonce", width="stretch"):
+                    try:
+                        session_manager.decrypt_protected_message(
+                            st.session_state.session_token,
+                            p_last["nonce_hex"],
+                            p_last["ciphertext_hex"],
+                        )
+                        st.error("Unexpected: replay accepted!")
+                    except Exception as exc:
+                        st.success(f"Rejected as expected: `{exc}`")
 
-                st.markdown("**Wire Transmitted Data:**")
-                st.code(f"Nonce (12B): {enc['nonce_hex']}\nCiphertext: {enc['ciphertext_hex']}", language="text")
-
-                decrypted = server_inst.decrypt_session_message(enc['nonce_hex'], enc['ciphertext_hex'])
-                st.success(f"Server Successfully Decrypted with K: **'{decrypted}'**")
-
-
-# ==============================================================================
-# TAB 2: HACKER DATABASE DUMP & EXPLOIT LAB
-# ==============================================================================
-with tabs[1]:
-    st.subheader("🏴‍☠️ Simulated Hacker Database Breach & Exploitation Lab")
-    st.markdown("""
-    In catastrophic real-world breaches (e.g., Yahoo, Equifax, RockYou2024), attackers compromise backend SQL databases.
-    Under traditional authentication (MD5, SHA-256, bcrypt), attackers run GPU cracking clusters against stored password hashes.
-    **Here, we prove that even when the hacker has complete read access to the SRP-6a database, stolen verifiers CANNOT be used to log in.**
-    """)
-
-    col_db_view, col_exploit = st.columns([1, 1], gap="large")
-
-    with col_db_view:
-        st.markdown("#### 1. Live Stolen Server Database Dump")
-        dump = db.dump_database()
-        if dump:
-            df_dump = pd.DataFrame(dump)
-            st.dataframe(df_dump[["id", "username", "salt_hex", "verifier_hex", "created_at"]], use_container_width=True)
-            st.caption("Notice: The database contains ONLY salt and mathematical verifier v. Zero password hashes exist!")
-        else:
-            st.warning("Database is empty.")
-
-    with col_exploit:
-        st.markdown("#### 2. Exploit Attempt: Direct Login with Stolen Verifier")
-        st.markdown("Can a hacker log in as Alice using the stolen verifier $v$ from the database dump?")
-
-        target_user = st.selectbox("Select Compromised User Target", [u["username"] for u in dump] if dump else ["None"])
-
-        if st.button("💥 Execute Stolen Verifier Login Attack", use_container_width=True):
-            res = attack_sim.simulate_stolen_verifier_impersonation_attack(target_user)
-            if res.get("server_accepted_login"):
-                st.error("CRITICAL: Server accepted attacker login!")
+                if c_t2.button("🧪 Tamper Ciphertext Bit", width="stretch"):
+                    ct_mut = bytearray(bytes.fromhex(p_last["ciphertext_hex"]))
+                    ct_mut[0] ^= 0xFF
+                    try:
+                        session_manager.decrypt_protected_message(
+                            st.session_state.session_token,
+                            p_last["nonce_hex"],
+                            bytes(ct_mut).hex(),
+                        )
+                        st.error("Unexpected: tampered ciphertext accepted!")
+                    except Exception as exc:
+                        st.success(f"Rejected as expected (`{type(exc).__name__}`): GCM authentication tag mismatch.")
             else:
-                st.success(f"🛡️ Attack Blocked: {res['result']}")
-                st.markdown(f"**Mathematical Hardness Proof:**<br>{res['mathematical_explanation']}", unsafe_allow_html=True)
-
-        st.divider()
-        st.markdown("#### 3. Exploit Attempt: Offline Dictionary Attack on Dump")
-        st.markdown("Hacker attempts to crack stolen verifier $v$ using simulated RockYou wordlist.")
-
-        if st.button("🔨 Run Simulated Offline GPU Cracking Attack", use_container_width=True):
-            with st.spinner("Executing 2048-bit BigInt exponentiation candidate checks..."):
-                res_dict = attack_sim.simulate_stolen_db_offline_dictionary_attack(target_user)
-
-            if res_dict.get("cracked"):
-                st.warning(f"Password '{res_dict['recovered_password']}' found in dictionary in {res_dict['attempts']} guesses ({res_dict['total_time_seconds']}s).")
-                st.info(f"Speed: {res_dict['avg_ms_per_guess']:.2f} ms per attempt. On a 14M RockYou list, cracking in software would take ~{round((14_000_000 * res_dict['avg_ms_per_guess']) / 3600000, 1)} hours for a single password! For strong non-dictionary passwords, discrete logarithm is mathematically unbreakable.")
-            else:
-                st.success(f"Dictionary attack exhausted {res_dict['attempts']} words without cracking verifier.")
-                st.markdown(res_dict['security_analysis'])
-
+                st.caption("Send an encrypted message first to test nonce replay and ciphertext tampering.")
+    else:
+        st.warning("Authenticate in Step 3 above to unlock the protected AES-GCM-256 messaging channel. Unauthenticated calls are blocked by SessionManager.")
 
 # ==============================================================================
-# TAB 3: THREAT MODEL & ACTIVE ATTACK SUITE
+# TAB 3: DATABASE VERIFIER INSPECTION
 # ==============================================================================
 with tabs[2]:
-    st.subheader("🛡️ Network Threat Model & Offensive Attack Simulations")
-    st.markdown("Simulate active network adversaries: Eavesdropping, Man-in-the-Middle (MitM) packet alteration, Replay attacks, and Rogue server phishing.")
+    st.subheader("7. Database Verifier Inspection (Stolen-Database Perspective)")
+    st.markdown(
+        """
+        Below is the exact SQLite `users` table stored on the server. Notice:
+        - **No plaintext passwords** and **no fast password hashes** exist in the database.
+        - **What is protected:** An attacker who dumps this table **cannot directly log in** by submitting $v$.
+        - **What is NOT unconditionally prevented:** An attacker possessing $(s, v)$ **can** test candidate passwords offline by computing $v' = g^{H(s \\parallel H(I \\parallel ':' \\parallel P'))} \\bmod N$. Strong passwords + modular exponentiation cost defend against this.
+        """
+    )
 
-    col_att1, col_att2 = st.columns([1, 1], gap="medium")
-
-    with col_att1:
-        st.markdown("### Attack A: Active Man-in-the-Middle (MitM)")
-        st.caption("Adversary intercepts network packet and alters client public key A.")
-
-        if st.button("⚡ Test MitM Packet Tampering Attack", use_container_width=True):
-            res_mitm = attack_sim.simulate_mitm_tampering_attack("alice_crypto", "ZeroKnowledge2026!")
-            st.success(f"Result: **{res_mitm['result']}**")
-            st.markdown(f"**Tampered Action:** `{res_mitm['packet_tampered']}`")
-            st.markdown(f"**Explanation:** {res_mitm['mathematical_explanation']}")
-
-        st.divider()
-
-        st.markdown("### Attack B: Sniffed Packet Replay Attack")
-        st.caption("Adversary sniffs a valid past authentication handshake and replays it to impersonate the user.")
-
-        if st.button("⚡ Test Packet Replay Attack", use_container_width=True):
-            res_rep = attack_sim.simulate_replay_attack("alice_crypto", "ZeroKnowledge2026!")
-            st.success(f"Result: **{res_rep['result']}**")
-            st.markdown(f"**Session 1 (Legitimate):** {'Accepted' if res_rep['session_1_legitimate_auth'] else 'Rejected'}")
-            st.markdown(f"**Session 2 (Replayed):** {'Accepted' if res_rep['session_2_replayed_auth'] else 'Rejected'}")
-            st.markdown(f"**Explanation:** {res_rep['mathematical_explanation']}")
-
-    with col_att2:
-        st.markdown("### Attack C: Phishing / Rogue Fake Server")
-        st.caption("Adversary sets up a fake server to trick the client into sending credentials.")
-
-        if st.button("⚡ Test Phishing / Fake Server Attack", use_container_width=True):
-            res_phish = attack_sim.simulate_phishing_rogue_server("alice_crypto", "ZeroKnowledge2026!")
-            st.success(f"Result: **{res_phish['result']}**")
-            st.markdown(f"**Mutual Verification Check:** `{res_phish['mutual_proof_requested']}`")
-            st.markdown(f"**Explanation:** {res_phish['mathematical_explanation']}")
-
-        st.divider()
-
-        st.markdown("### Summary of Cryptographic Defense Mechanisms")
-        st.markdown("""
-        | Threat Vector | Standard Web Authentication | Zero-Knowledge SRP-6a |
-        | :--- | :--- | :--- |
-        | **Passive Eavesdropper** | Vulnerable if TLS terminated or intercepted | 100% Protected (Diffie-Hellman hardness) |
-        | **Active MitM Tampering** | Vulnerable to packet injection | 100% Detected via scrambler $u = H(A, B)$ |
-        | **Replay Attacks** | Vulnerable without strict nonces | 100% Protected via ephemeral keys $a, b$ |
-        | **Server Phishing** | User gives password to fake server | Client verifies server proof $M_2$ first |
-        | **Server DB Dump** | GPU clusters crack hashes (Hashcat) | 100% Breach-Immune (Discrete Logarithm) |
-        """)
-
+    dump = db.dump_database()
+    if dump:
+        df_dump = pd.DataFrame(dump)
+        st.dataframe(df_dump[["id", "username", "salt_hex", "verifier_hex", "created_at"]], width="stretch")
+    else:
+        st.warning("Database is currently empty.")
 
 # ==============================================================================
-# TAB 4: PERFORMANCE BENCHMARKS
+# TAB 4: ATTACK SIMULATION LAB (12 SCENARIOS)
 # ==============================================================================
 with tabs[3]:
-    st.subheader("📊 Experimental Setup & Comparative Performance Benchmarks")
-    st.markdown("Comparative empirical analysis matching Section 8 of M.Tech Dissertation Synopsis.")
+    st.subheader("8. Offensive Attack Simulation & Security Validation Laboratory")
+    st.markdown("Runs all **12 independent adversarial scenarios** with reproducible execution evidence.")
 
-    trial_count = st.slider("Benchmark Trials per Scheme", min_value=10, max_value=100, value=30, step=10)
+    if st.button("⚔️ Execute All 12 Attack Validation Scenarios", width="stretch"):
+        with st.spinner("Executing 12 security validation scenarios..."):
+            st.session_state.attack_suite_results = attack_sim.run_all_scenarios(
+                username="alice_crypto",
+                strong_password="ZeroKnowledge2026!",
+                weak_user="bob_weak",
+            )
 
-    if st.button("🚀 Run Live Cryptographic Benchmark Suite", use_container_width=True):
-        with st.spinner(f"Running benchmarks ({trial_count} iterations each)..."):
-            bench = AuthBenchmark(trials=trial_count)
-            results = bench.run_full_comparison()
+    if st.session_state.attack_suite_results:
+        res_list = st.session_state.attack_suite_results
+        passed_count = sum(1 for r in res_list if r["status"] == "PASS")
+        st.success(f"Completed {len(res_list)} scenarios: {passed_count}/{len(res_list)} matched expected security behavior.")
 
-            df_res = pd.DataFrame(results)
-            st.session_state.bench_results = df_res
-
-    if "bench_results" in st.session_state:
-        df_display = st.session_state.bench_results
-
-        c_m1, c_m2, c_m3 = st.columns(3)
-        srp_row = df_display[df_display["scheme"].str.contains("SRP-6a")].iloc[0]
-        c_m1.metric("SRP-6a Handshake Latency", f"{srp_row['avg_latency_ms']} ms", delta="Sub-15ms Target Met" if srp_row['avg_latency_ms'] < 35 else None)
-        c_m2.metric("Password on Wire", "NEVER (Zero Secret)", delta="Immune to Sniffing")
-        c_m3.metric("DB Breach Resilience", "100%", delta="Immune to DB Leaks")
-
-        st.markdown("#### Comparative Benchmark Table")
+        df_att = pd.DataFrame(res_list)
         st.dataframe(
-            df_display[[
-                "scheme", "avg_latency_ms", "min_latency_ms", "max_latency_ms",
-                "password_on_wire", "server_db_stored", "db_breach_resilience", "mutual_auth"
+            df_att[[
+                "scenario_id",
+                "attack_type",
+                "attack_objective",
+                "expected_result",
+                "actual_result",
+                "evidence",
+                "status",
             ]],
-            use_container_width=True
+            width="stretch",
         )
 
-        st.markdown("#### Latency Comparison (Lower is Faster)")
-        st.bar_chart(df_display.set_index("scheme")["avg_latency_ms"])
-
+    st.divider()
+    st.markdown("#### Interactive Offline Dictionary Experiment (Weak vs Strong Password)")
+    dump_users = [u["username"] for u in db.dump_database()]
+    if dump_users:
+        sel_target = st.selectbox("Select Target User from Database Dump", dump_users)
+        if st.button("🔨 Run Offline Dictionary Test Against Selected Verifier", width="stretch"):
+            with st.spinner("Testing candidate verifiers v' = g^x' mod N..."):
+                d_res = attack_sim.simulate_stolen_db_offline_dictionary_attack(sel_target)
+            if d_res.get("cracked"):
+                st.warning(
+                    f"Weak password recovered offline in {d_res['attempts']} attempt(s) "
+                    f"({d_res['avg_ms_per_guess']} ms/guess, ~{d_res['guesses_per_second']} guesses/s in Python). "
+                    "This confirms why strong passwords are required even with SRP-6a."
+                )
+            else:
+                st.info(
+                    f"Password not found across {d_res['attempts']} dictionary candidates "
+                    f"({d_res['avg_ms_per_guess']} ms/guess, ~{d_res['guesses_per_second']} guesses/s in Python)."
+                )
+            st.caption(d_res["security_analysis"])
 
 # ==============================================================================
-# TAB 5: MATHEMATICAL ARCHITECTURE & DEFENSE Q&A
+# TAB 5: PERFORMANCE BENCHMARKS
 # ==============================================================================
 with tabs[4]:
-    st.subheader("📚 Mathematical Formulation & Examiner Viva-Voce Defense (Examiner Ready)")
+    st.subheader("9. Performance Benchmark Dashboard (Local CPU Measurements)")
+    st.markdown(
+        """
+        All timing values are measured over repeated in-process Python 3.11 trials.
+        **Scope Notice:** Local CPU verification timings exclude TCP/TLS network round-trip times (RTT).
+        The HMAC token baseline measures local HMAC-SHA256 verification CPU cost only, **not** real-world OAuth IdP redirect latency.
+        """
+    )
 
-    st.markdown("### 1. Mathematical Derivations (RFC 5054 SRP-6a)")
-    st.markdown(r"""
-    #### A. Safe Prime Group
-    - Modulus $N$: 2048-bit safe prime ($N = 2q + 1$).
-    - Generator $g$: Primitive root modulo $N$ ($g = 2$).
-    - Multiplier parameter: $k = H(N, g)$.
+    trial_count = st.slider("Number of Trials per Scheme", min_value=40, max_value=100, value=40, step=10)
+    if st.button("🚀 Run Repeated Benchmark Suite", width="stretch"):
+        with st.spinner(f"Executing {trial_count} trials per scheme..."):
+            bm = AuthBenchmark(trials=trial_count)
+            st.session_state.bench_results = bm.run_full_comparison()
 
-    #### B. Registration Phase (Client generates Verifier $v$)
-    - $x = H(s, P)$ (or RFC-style: $x = H(s \parallel H(I \parallel ":" \parallel P))$)
-    - $v = g^x \pmod N$
-    - Server stores $(I, s, v)$. Plaintext password $P$ is discarded.
+    if st.session_state.bench_results:
+        bm_list = st.session_state.bench_results
+        df_bm = pd.DataFrame(bm_list)
+        srp_row = df_bm[df_bm["scheme"].str.startswith("SRP-6a")].iloc[0]
 
-    #### C. Ephemeral Key Exchange Phase
-    - Client generates private random scalar $a \in [2^{255}, 2^{256}-1]$, computes $A = g^a \pmod N$.
-    - Server generates private random scalar $b \in [2^{255}, 2^{256}-1]$, computes $B = (k \cdot v + g^b) \pmod N$.
-    - Both parties compute the random scrambling parameter: $u = H(A, B)$.
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("SRP-6a Mean CPU Latency", f"{srp_row['avg_latency_ms']} ms")
+        m2.metric("SRP-6a Median / P95", f"{srp_row['median_latency_ms']} / {srp_row['p95_latency_ms']} ms")
+        m3.metric("Client / Server Split", f"{srp_row['client_calc_ms']} / {srp_row['server_calc_ms']} ms")
+        m4.metric("AES-GCM Enc / Dec", f"{srp_row['aes_gcm_encrypt_ms']} / {srp_row['aes_gcm_decrypt_ms']} ms")
 
-    #### D. Discrete Logarithm Session Secret Identity Proof
-    **Client computes:**
-    $$S_{client} = (B - k \cdot g^x)^{a + u \cdot x} \pmod N$$
-    Substitute $B = k \cdot v + g^b$ and $v = g^x$:
-    $$B - k \cdot g^x = (k \cdot g^x + g^b) - k \cdot g^x = g^b \pmod N$$
-    Therefore:
-    $$S_{client} = (g^b)^{a + u \cdot x} = g^{b(a + u \cdot x)} = g^{ba + bux} \pmod N$$
+        st.dataframe(
+            df_bm[[
+                "scheme",
+                "trials",
+                "avg_latency_ms",
+                "median_latency_ms",
+                "stdev_latency_ms",
+                "min_latency_ms",
+                "max_latency_ms",
+                "p95_latency_ms",
+                "mutual_auth",
+                "measurement_scope",
+            ]],
+            width="stretch",
+        )
 
-    **Server computes:**
-    $$S_{server} = (A \cdot v^u)^b \pmod N$$
-    Substitute $A = g^a$ and $v = g^x$:
-    $$A \cdot v^u = g^a \cdot (g^x)^u = g^a \cdot g^{xu} = g^{a + u \cdot x} \pmod N$$
-    Therefore:
-    $$S_{server} = (g^{a + u \cdot x})^b = g^{b(a + u \cdot x)} = g^{ba + bux} \pmod N$$
+        st.bar_chart(df_bm.set_index("scheme")["avg_latency_ms"])
 
-    $$\mathbf{S_{client} \equiv S_{server} \pmod N \quad (\text{Q.E.D.})}$$
+        c_dl1, c_dl2 = st.columns(2)
+        c_dl1.download_button(
+            "⬇️ Download Benchmark CSV",
+            data=df_bm.to_csv(index=False),
+            file_name="benchmark_results.csv",
+            mime="text/csv",
+            width="stretch",
+        )
+        c_dl2.download_button(
+            "⬇️ Download Benchmark JSON",
+            data=json.dumps(bm_list, indent=2),
+            file_name="benchmark_results.json",
+            mime="application/json",
+            width="stretch",
+        )
 
-    #### E. Mutual Evidence Verification
-    - Client Evidence: $M_1 = H(I, s, A, B, K)$ where $K = H(S)$.
-    - Server Evidence: $M_2 = H(A, M_1, K)$.
-    """)
+        st.info(
+            f"**Synopsis vs Empirical Comparison:** The initial synopsis projected **11.8 ms** for SRP-6a. "
+            f"In pure Python 3.11 using 2048-bit RFC 5054 modular exponentiation, the measured full local CPU handshake "
+            f"mean is **{srp_row['avg_latency_ms']} ms** (registration: **{srp_row['registration_ms']} ms**), "
+            f"which remains faster than salted scrypt (`N=16384`) and PBKDF2-HMAC-SHA256 (`100k` iter)."
+        )
+
+# ==============================================================================
+# TAB 6: SECURITY ANALYSIS, RESEARCH FINDINGS & VIVA Q&A
+# ==============================================================================
+with tabs[5]:
+    st.subheader("10. Security Analysis, Research Corrections & Viva Defense")
+    st.markdown(
+        """
+        ### Audited Research Findings
+        1. **SRP-6a vs Formal Zero-Knowledge Proof:** SRP-6a is an **Augmented PAKE (aPAKE)** protocol. Over the wire, it reveals no password or password-equivalent hash to passive/active eavesdroppers. However, unlike a formal ZKP over a high-entropy witness, a low-entropy password stored as $v = g^x \\bmod N$ can still be tested via offline dictionary guessing if the verifier database is stolen.
+        2. **Stolen-Verifier Security (Corrected Claim):** Stealing $(s, v)$ does **not** allow direct impersonation without knowing $x$, because deriving $x$ from $v$ requires solving the 2048-bit Discrete Logarithm Problem. However, attackers *can* test candidate passwords offline at ~2.5–4.5 ms/guess in Python (faster on native C/GMP/GPU hardware). Combining SRP with a memory-hard KDF (Argon2id/scrypt) or high-entropy passphrases mitigates offline cracking.
+        3. **RFC & NIST Alignment:** Uses the exact RFC 5054 Appendix A.3 2048-bit safe prime group ($N = 2q + 1, g = 2$) with SHA-256 (FIPS 180-4) instead of legacy SHA-1, RFC 2945 group-bound $M_1$, HKDF-SHA256 (RFC 5869) key derivation, and AES-GCM-256 with unique 96-bit nonces. No formal FIPS/NIST certification is claimed.
+        4. **Transport Assumption:** While SRP-6a protects authentication and derives a shared session key even without PKI, production deployments should run SRP over TLS 1.3 to protect metadata (`username`, `salt`), cookies, and application framing.
+        """
+    )
 
     st.divider()
-
-    st.markdown("### 2. Examiner Viva-Voce Defense Q&A (From Synopsis Section 11)")
-
-    with st.expander("❓ Q1: Why is SRP-6a called a 'Zero-Knowledge' protocol?", expanded=True):
-        st.markdown("""
-        **Answer:** Because the client proves to the server that they know the secret password without ever revealing
-        the password itself or any mathematical derivative that would allow someone to figure it out.
-        The client proves knowledge by computing a shared secret $S$ using discrete logarithms, which is only possible
-        if they know $x = H(s, P)$.
-        """)
-
-    with st.expander("❓ Q2: What happens if a hacker steals the server's user database in SRP-6a?", expanded=True):
-        st.markdown("""
-        **Answer:** In traditional databases, hackers run GPU hash crackers on stored password hashes. In SRP-6a,
-        the database contains only the verifier $v = g^x \pmod N$. Finding $x$ from $v$ is the discrete logarithm problem,
-        which is mathematically infeasible for 2048-bit numbers. The stolen verifier cannot be used to log in because only
-        the user who knows $P$ can compute $A$ and $S$.
-        """)
-
-    with st.expander("❓ Q3: Does SRP-6a protect against Man-in-the-Middle (MitM) attacks?", expanded=True):
-        st.markdown("""
-        **Answer:** Yes. Both the client and server exchange random ephemeral keys $A$ and $B$ and compute scrambling
-        parameter $u = H(A, B)$. The shared session key $S$ requires knowledge of both the user's password and the ephemeral
-        private values, making MitM packet alteration or replay mathematically impossible.
-        """)
-
-    with st.expander("❓ Q4: How does mutual authentication protect against phishing websites?", expanded=True):
-        st.markdown("""
-        **Answer:** In traditional web authentication, the client blindly transmits their credentials to whatever server they
-        connect to (enabling phishing sites to harvest passwords). In SRP-6a, authentication is **mutual**: the server must return
-        cryptographic evidence $M_2 = H(A, M_1, K)$. A phishing site does not possess the user's verifier $v$ and cannot compute $S$ or $M_2$.
-        The client verifies $M_2$ before establishing trust or releasing any private session data.
-        """)
-
-    st.divider()
-    st.markdown("### 3. Academic Citations & Standards")
-    st.markdown("""
-    1. **T. Wu**, 'The Secure Remote Password Protocol,' *Internet Engineering Task Force (IETF) RFC 2945*.
-    2. **D. Taylor**, 'Using the Secure Remote Password (SRP) Protocol for TLS Authentication,' *IETF RFC 5054*.
-    3. **S. Bellovin & M. Merritt**, 'Encrypted Key Exchange: Password-Based Protocols Secure Against Dictionary Attacks,' *IEEE S&P*.
-    4. **C. Percival**, 'Stronger Key Derivation via Sequential Memory-Hard Functions (scrypt),' *BSDCan*.
-    5. **M. Bellare & P. Rogaway**, 'Random Oracles are Practical: A Paradigm for Designing Efficient Protocols,' *ACM CCS*.
-    """)
+    st.markdown("### Examiner Viva-Voce Q&A")
+    with st.expander("Q1: Is SRP-6a a formal Zero-Knowledge Proof?", expanded=True):
+        st.markdown(
+            "SRP-6a is technically an **Augmented Password-Authenticated Key Exchange (aPAKE)** inspired by zero-knowledge "
+            "design: the client proves knowledge of $x = H(s \\parallel H(I \\parallel \\text{':'} \\parallel P))$ without "
+            "transmitting $P$ or $x$. Because passwords typically come from a low-entropy space, a compromised database "
+            "still permits offline guessing of $P$, which distinguishes it from an unconditional ZKP."
+        )
+    with st.expander("Q2: What happens if a hacker dumps the SRP-6a server database?", expanded=True):
+        st.markdown(
+            "The attacker obtains $(I, s, v = g^x \\bmod N)$. They **cannot** submit $v$ directly to log in. "
+            "To recover a password, they must execute an offline dictionary attack computing $g^{x'} \\bmod N$ per guess, "
+            "without rainbow tables (blocked by unique salts $s$). Weak passwords are still vulnerable; strong passphrases remain safe."
+        )
+    with st.expander("Q3: How does SRP-6a defend against MitM, Replay, and Phishing?", expanded=True):
+        st.markdown(
+            "Every session generates fresh 256-bit ephemeral scalars $(a, b)$. Scrambler $u = H(PAD(A) \\parallel PAD(B))$ "
+            "binds both public keys into $S$ and $M_1$, detecting MitM tampering and rejecting replayed transcripts. "
+            "Server proof $M_2 = H(PAD(A) \\parallel M_1 \\parallel K)$ forces the server to prove knowledge of $v$, detecting phishing servers."
+        )

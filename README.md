@@ -1,92 +1,117 @@
-# Zero-Knowledge Password Authentication Protocol (SRP-6a)
-## Breach-Immune Client-Server Identity Verification
+# SRP-6a Password Authentication Protocol (2048-Bit Safe Prime)
+## Client-Server Identity Verification, Security Audit, and Empirical Benchmark Suite
 
-**Candidate:** M.Tech CSE / Cybersecurity Scholar  
-**Domain:** Zero-Knowledge Proofs, Applied Cryptography & Web Authentication  
-**Academic Year:** 2026-2027  
-**Standards:** RFC 2945, RFC 5054, NIST FIPS 180-4  
+**Standards Referenced:** IETF RFC 2945 (SRP), IETF RFC 5054 (2048-bit Safe Prime Group), NIST FIPS 180-4 (SHA-256), IETF RFC 5869 (HKDF)  
+**Repository:** `https://github.com/sajeevnetworksolutions-lgtm/srp6a-zero-knowledge-auth`
 
 ---
 
-### 1. Executive Overview
+### 1. Project Overview
 
-This dissertation implements a 100% breach-immune authentication architecture utilizing the **Secure Remote Password (SRP-6a)** protocol over a standardized **2048-bit safe prime group** ($N = 2q + 1, g = 2$). 
+This project implements and audits an end-to-end **Secure Remote Password (SRP-6a)** authentication and encrypted messaging system in Python 3.11.
 
-Under this Zero-Knowledge scheme:
-1. **Zero Password on Wire:** The client mathematically proves possession of password $P$ without transmitting $P$, its hash, or plaintext secrets.
-2. **Breach-Immune Database:** The server database stores only a salt $s$ and a mathematical verifier ($v = g^x \pmod N$). Even upon a total database dump, attackers cannot impersonate users due to the discrete logarithm hardness of 2048-bit finite fields.
-3. **Mutual Cryptographic Verification:** Both client and server exchange cryptographic evidence ($M_1$ and $M_2$), preventing rogue phishing server impersonation and active Man-in-the-Middle (MitM) attacks.
+Unlike conventional web authentication that transmits plaintext passwords over TLS and stores salted password hashes on the server:
+- **Zero Password on the Wire:** Plaintext passwords $P$ and derived exponents $x$ never leave the client during registration or login.
+- **Verifier-Only Database:** The server stores only `(username, salt, verifier v = g^x mod N)` using parameterized SQLite and rejects duplicate usernames.
+- **Mutual Cryptographic Verification:** Client and server prove knowledge of the shared secret $S$ via $M_1$ and $M_2$ (constant-time `secrets.compare_digest`), defending against passive eavesdropping, active MitM modification, replay attacks, and rogue phishing servers.
+- **Session & AEAD Security:** Post-authentication communication uses an `HKDF-SHA256` derived **AES-GCM-256** key with unique 96-bit nonces, AAD identity binding, nonce-reuse rejection, rate limiting, and TTL-bound session revocation.
 
----
-
-### 2. Architecture & Mathematical Pipeline
-
-```
-  CLIENT PROVER                                                       SERVER VERIFIER
-[Knows P, salt s]                                                  [Stores only salt s, v]
-       |                                                                      |
-       |  1. Client Hello (Username I, Ephemeral Public A = g^a mod N)       |
-       | -------------------------------------------------------------------> |
-       |                                                                      |
-       |  2. Server Challenge (Salt s, Ephemeral Public B = kv + g^b mod N)   |
-       | <------------------------------------------------------------------- |
-       |                                                                      |
-  Derives u = H(A, B)                                                    Derives u = H(A, B)
-  Derives x = H(s, P)                                                    Derives S = (A * v^u)^b mod N
-  Derives S = (B - k*g^x)^(a + ux) mod N                                 Derives K = H(S)
-  Derives K = H(S)                                                            |
-       |                                                                      |
-       |  3. Client Evidence (M_1 = H(I, s, A, B, K))                         |
-       | -------------------------------------------------------------------> |
-       |                                                               Verifies M_1 == M_1_expected
-       |  4. Server Mutual Evidence (M_2 = H(A, M_1, K))                      |
-       | <------------------------------------------------------------------- |
-  Verifies M_2 == M_2_expected                                                |
-       |                                                                      |
-  [AUTHENTICATED SESSION ESTABLISHED VIA SHARED AES-GCM KEY K]
-```
+> **Cryptographic Accuracy Notice:** SRP-6a is formally an **Augmented Password-Authenticated Key Exchange (aPAKE)** protocol, not an unconditional zero-knowledge proof for low-entropy passwords. While possessing a stolen database verifier $v$ does **not** allow an attacker to log in directly, an attacker with $(s, v)$ **can** perform offline dictionary guessing by computing candidate verifiers $v' = g^{x'} \bmod N$. Security against offline cracking relies on the computational cost of 2048-bit modular exponentiation, unique salts, and strong user passwords.
 
 ---
 
-### 3. Repository Structure
+### 2. Installation Guide
 
-| File | Module Description |
-| :--- | :--- |
-| [`srp_params.py`](file:///C:/Users/91990/.gemini/antigravity/scratch/srp6a_zero_knowledge_auth/srp_params.py) | **Module 1: Safe Prime Setup** (RFC 5054 2048-bit modulus $N$, $g=2$, SHA-256 helper, multiplier $k = H(N, g)$) |
-| [`srp_client.py`](file:///C:/Users/91990/.gemini/antigravity/scratch/srp6a_zero_knowledge_auth/srp_client.py) | **Module 2: Client Prover Engine** (Private exponent $a$, verifier generation, challenge handling, proof $M_1$, verification of $M_2$, AES-GCM cipher) |
-| [`srp_server.py`](file:///C:/Users/91990/.gemini/antigravity/scratch/srp6a_zero_knowledge_auth/srp_server.py) | **Module 3: Server Verifier & Database Engine** (SQLite breach-immune DB storing only $(s, v)$, ephemeral key $B$, mutual evidence $M_2$) |
-| [`attack_simulator.py`](file:///C:/Users/91990/.gemini/antigravity/scratch/srp6a_zero_knowledge_auth/attack_simulator.py) | **Module 4: Attack Simulator** (Offline dictionary attack, stolen verifier direct login, active MitM tampering, packet replay, phishing server) |
-| [`benchmark.py`](file:///C:/Users/91990/.gemini/antigravity/scratch/srp6a_zero_knowledge_auth/benchmark.py) | **Module 5: Performance Benchmarks** (Comparative empirical study: Basic Auth vs bcrypt vs OAuth 2.0 vs SRP-6a) |
-| [`app.py`](file:///C:/Users/91990/.gemini/antigravity/scratch/srp6a_zero_knowledge_auth/app.py) | **Module 6: Interactive Streamlit Web Portal** (5-tab visual UI with live handshake inspector, hacker database dump lab, and defense Q&A) |
-| [`test_srp.py`](file:///C:/Users/91990/.gemini/antigravity/scratch/srp6a_zero_knowledge_auth/test_srp.py) | **Automated Unit Test Suite** (Mathematical equality verification, wrong password rejection, small subgroup boundary checks) |
-| [`run_experiments_and_output.py`](file:///C:/Users/91990/.gemini/antigravity/scratch/srp6a_zero_knowledge_auth/run_experiments_and_output.py) | **Master Experiment Runner** (Executes full dissertation pipeline and generates `results_summary.json`) |
+#### Prerequisites
+- Python **3.11+**
+- `pip`
 
----
-
-### 4. Running the Project
-
-#### Step A: Run Master Experiment & Verification Pipeline
+#### Setup
 ```powershell
-python run_experiments_and_output.py
+git clone https://github.com/sajeevnetworksolutions-lgtm/srp6a-zero-knowledge-auth.git
+cd srp6a-zero-knowledge-auth
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
 ```
 
-#### Step B: Run Unit Tests
+---
+
+### 3. Execution Guide
+
+#### A. Run Automated Unit & Integration Tests (14 Tests)
 ```powershell
 python test_srp.py
 ```
 
-#### Step C: Launch Interactive Streamlit Web Portal
+#### B. Run the 12-Scenario Attack Simulation Suite
 ```powershell
-streamlit run app.py
+python run_attack_tests.py
 ```
+
+#### C. Reproduce Full Experiments, Benchmarks (40 Trials) & Export JSON/CSV
+```powershell
+python run_experiments_and_output.py
+```
+Outputs generated: `results_summary.json`, `benchmark_results.csv`, `attack_simulation_results.csv`.
+
+#### D. Launch the Interactive Streamlit Research Dashboard
+```powershell
+python -m streamlit run app.py
+```
+Open in browser: `http://localhost:8501`
+
+**Dashboard Walkthrough (Demo Credentials):**
+- Strong demo account: `alice_crypto` / `ZeroKnowledge2026!`
+- Weak password demo account (for offline dictionary test): `bob_weak` / `password`
+1. **Tab 1 (`Overview & Protocol`):** Protocol flow diagram and aPAKE vs ZKP overview.
+2. **Tab 2 (`Auth, Handshake & Messaging`):** Register new users, execute live SRP-6a handshakes, inspect `A, s, B, u, M1, M2`, simulate wrong passwords or rogue-server `M2` tampering, and test protected AES-GCM-256 messaging (including nonce replay & ciphertext bit-flip checks).
+3. **Tab 3 (`Verifier DB Inspection`):** Inspect the live SQLite `users` table (`salt_hex`, `verifier_hex`).
+4. **Tab 4 (`Attack Simulation Lab`):** Execute all 12 security validation scenarios and offline dictionary tests.
+5. **Tab 5 (`Performance Benchmarks`):** Run 40–100 trial CPU benchmarks and download CSV/JSON results.
+6. **Tab 6 (`Security Audit & Findings`):** Audited research findings, limitations, and Viva-Voce Q&A.
 
 ---
 
-### 5. Empirical Results Summary
+### 4. Repository Structure
 
-| Authentication Scheme | Password on Wire | Server DB Stored Data | Handshake Latency | DB Breach Resilience |
-| :--- | :--- | :--- | :--- | :--- |
-| **HTTP Basic / Bearer Token** | YES (Plaintext / Base64) | Plaintext / Raw Hash | 1.2 ms | 0% (Total Account Breach) |
-| **Traditional Salted Hash (bcrypt / scrypt)** | YES (Password sent) | Hash + Salt | ~81.7 ms | Low (Cracked via Hashcat GPUs) |
-| **OAuth 2.0 / OpenID Connect** | NO (Redirect token) | ID Token Secret | ~15.6 ms | Medium (Cloud Lock-in) |
-| **Zero-Knowledge SRP-6a (Ours)** | **NEVER (Zero Secret)** | **Verifier ($g^x \bmod N$)** | **~41.8 ms** | **100% Immune to DB Dumps** |
+| File / Directory | Purpose |
+| :--- | :--- |
+| `srp_params.py` | RFC 5054 2048-bit safe prime group ($N, g=2$), `SRPGroup`, `PAD()`, SHA-256, `M1`/`M2`, `HKDF-SHA256` |
+| `srp_client.py` | `SRPClient` state machine, verifier generation, challenge/proof handling, secret scrubbing, AES-GCM-256 |
+| `srp_server.py` | `SRPDatabase`, `RateLimiter`, `SessionManager`, `SRPServerSession` with anti-enumeration & protected routes |
+| `attack_simulator.py` | 12 independent adversarial validation scenarios |
+| `benchmark.py` | 40-trial statistical CPU latency benchmarks with CSV export |
+| `app.py` | 6-tab Streamlit cybersecurity research dashboard |
+| `test_srp.py` | 14 unit, cryptographic vector, concurrency, security, and UI integration tests |
+| `run_attack_tests.py` | Standalone runner for the 12-scenario attack suite |
+| `run_experiments_and_output.py` | Reproducible experiment runner generating JSON & CSV artifacts |
+| `results_summary.json` | Full empirical results (protocol checks, 12 attack scenarios, 40-trial benchmarks) |
+| `benchmark_results.csv` | Reproducible CSV table of benchmark statistics |
+| `attack_simulation_results.csv` | Reproducible CSV table of all 12 attack validation scenarios |
+| `docs/RESEARCH_PAPER.md` | Audited research paper (Sections I–VIII) aligned with empirical results |
+| `docs/PAPER_TRACEABILITY_AND_CORRECTIONS.md` | Paper-to-code traceability matrix & correction log |
+| `docs/SECURITY_AUDIT_AND_ATTACK_REPORT.md` | Security audit findings & 12-scenario attack report |
+| `docs/BENCHMARK_AND_VALIDATION_REPORT.md` | 40-trial benchmark analysis & test validation report |
+| `docs/ARCHITECTURE_AND_PROTOCOL.md` | System architecture, protocol spec, DB schema, API reference, limitations, & Viva Q&A |
+
+---
+
+### 5. Empirical Results Summary (40 Trials, Local Python 3.11 CPU)
+
+| Authentication Scheme | Measurement Scope | Mean (ms) | Median (ms) | P95 (ms) | Mutual Auth |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| **HTTP Basic (Plaintext)** | Local CPU Base64 + compare | 0.0059 | 0.0046 | 0.0098 | NO |
+| **Local HMAC Token Check** | Local CPU HMAC-SHA256 only (Non-Network) | 0.0105 | 0.0098 | 0.0135 | Partial |
+| **PBKDF2-HMAC-SHA256 (100k)** | Server CPU hash verify only | 82.15 | 75.19 | 112.75 | NO |
+| **Salted `scrypt` (`N=16384`)** | Server CPU hash verify only | 98.88 | 90.37 | 129.19 | NO |
+| **SRP-6a (2048-bit + SHA-256)** | **Full 2-RTT protocol CPU (Client + Server)** | **43.47** | **41.90** | **51.46** | **YES ($M_1, M_2$)** |
+
+---
+
+### 6. Known Limitations
+
+1. **Offline Dictionary Risk on Compromised Verifier DB:** Weak passwords can still be cracked offline from leaked `(s, v)` (~2.63 ms/guess in pure Python, faster in native C/GPU). Pair with strong passphrases or Argon2id client-side key stretching for high-risk deployments.
+2. **TLS Transport Requirement:** Production deployments must run SRP-6a inside TLS 1.3 to protect usernames, salts, and session tokens.
+3. **Pure-Python Arithmetic Overhead:** Pure-Python `pow()` yields ~28–43 ms local CPU handshake latency (`43.47 ms` in the committed 40-trial run) vs ~11.8 ms achievable with native C/OpenSSL/GMP bindings.
+4. **In-Memory State:** `RateLimiter` and `SessionManager` are in-process structures suitable for single-node evaluation.
