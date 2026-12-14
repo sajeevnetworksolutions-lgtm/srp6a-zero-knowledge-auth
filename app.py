@@ -401,11 +401,11 @@ def render_auth_portal() -> None:
         rl_summary = rate_limiter.get_status()
         s_col1, s_col2, s_col3 = st.columns(3)
         with s_col1:
-            render_kpi_card("Registered Identities", str(users_count), "Verifier-only SQLite", "ONLINE", "emerald")
+            render_kpi_card("Identities", str(users_count), "Verifier-only SQLite", "ONLINE", "emerald")
         with s_col2:
-            render_kpi_card("Brute-Force Guard", f"{rl_summary['max_attempts']} / {int(rl_summary['window_seconds'])}s", f"Locked accounts: {rl_summary['locked_count']}", "ACTIVE", "blue")
+            render_kpi_card("Rate Guard", f"{rl_summary['max_attempts']} / {int(rl_summary['window_seconds'])}s", f"Locked accounts: {rl_summary['locked_count']}", "ACTIVE", "blue")
         with s_col3:
-            render_kpi_card("Session Cipher", "AES-GCM-256", "HKDF-SHA256 derived", "READY", "cyan")
+            render_kpi_card("Cipher", "AES-GCM-256", "HKDF-SHA256 derived", "READY", "cyan")
 
     with col_right:
         auth_tabs = st.tabs(["🔑 Sign In", "✨ Create Account"])
@@ -608,7 +608,7 @@ def render_secure_messaging() -> None:
             st.markdown("#### Compose & Transmit Encrypted Message")
             direction = st.selectbox(
                 "Channel Direction",
-                ["Client -> Server (Encrypt on Client, Decrypt on Server)", "Server -> Client (Encrypt on Server, Decrypt on Client)"],
+                ["Client -> Server (AEAD)", "Server -> Client (AEAD)"],
             )
             aad_ctx = st.text_input("Associated Authenticated Data (AAD)", value=active_session.username)
             plaintext_input = st.text_area(
@@ -709,17 +709,22 @@ def render_secure_messaging() -> None:
                         st.rerun()
 
                 if st.button("⚡ Tamper Ciphertext Bit (Verify InvalidTag)", key="msg_tamper_test", width="stretch"):
-                    ct_mut = bytearray(bytes.fromhex(last_p["ciphertext_hex"]))
+                    # Encrypt a fresh probe with an unseen 96-bit nonce so AES-GCM tag check runs before nonce-reuse check
+                    if last_p["direction"].endswith("Server"):
+                        probe = client.encrypt_session_message("AEAD Integrity Probe", aad=last_p["aad_bytes"])
+                    else:
+                        probe = session_manager.encrypt_protected_message(token, "AEAD Integrity Probe", aad=last_p["aad_bytes"])
+                    ct_mut = bytearray(bytes.fromhex(probe["ciphertext_hex"]))
                     ct_mut[0] ^= 0xFF
                     tampered_hex = bytes(ct_mut).hex()
                     try:
                         if last_p["direction"].endswith("Server"):
                             session_manager.decrypt_protected_message(
-                                token, last_p["nonce_hex"], tampered_hex, aad=last_p["aad_bytes"]
+                                token, probe["nonce_hex"], tampered_hex, aad=last_p["aad_bytes"]
                             )
                         else:
                             client.decrypt_session_message(
-                                last_p["nonce_hex"], tampered_hex, aad=last_p["aad_bytes"]
+                                probe["nonce_hex"], tampered_hex, aad=last_p["aad_bytes"]
                             )
                     except Exception as exc:
                         msg_id = len(st.session_state.messages) + 1
@@ -730,7 +735,7 @@ def render_secure_messaging() -> None:
                                 "direction": "Tampered Wire -> Receiver",
                                 "timestamp": datetime.now().strftime("%H:%M:%S"),
                                 "plaintext": "",
-                                "nonce_hex": last_p["nonce_hex"],
+                                "nonce_hex": probe["nonce_hex"],
                                 "ciphertext_hex": tampered_hex,
                                 "status": f"REJECTED ({type(exc).__name__})",
                                 "tone": "crimson",

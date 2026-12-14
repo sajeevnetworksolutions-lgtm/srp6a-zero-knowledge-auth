@@ -428,7 +428,7 @@ class TestSRP6aComprehensive(unittest.TestCase):
         at.button(key="msg_replay_test").click().run()
         self.assertEqual(at.session_state["messages"][0]["status"], "NONCE REUSE REJECTED")
         at.button(key="msg_tamper_test").click().run()
-        self.assertIn("REJECTED", at.session_state["messages"][0]["status"])
+        self.assertEqual(at.session_state["messages"][0]["status"], "REJECTED (InvalidTag)")
 
         # 3. Navigate to Security Center, Research & Evaluation, and Admin Console
         for view in ["Security Center", "Research & Evaluation", "Admin / Research Console"]:
@@ -458,6 +458,44 @@ class TestSRP6aComprehensive(unittest.TestCase):
         self.assertEqual(len(summaries), 1)
         self.assertEqual(summaries[0]["username"], "status_user")
         self.assertNotIn(token, str(summaries))
+
+    def test_database_persistence_and_no_plaintext_storage(self):
+        persist_path = os.path.join(self.tmp_dir.name, "persist_check.db")
+        db1 = SRPDatabase(persist_path)
+        u, salt, v = SRPClient.generate_registration_bundle("persist_user", "PersistPass#2026!")
+        self.assertTrue(db1.register_user(u, salt, v))
+        db1.close()
+
+        db2 = SRPDatabase(persist_path)
+        rec = db2.get_user("persist_user")
+        self.assertIsNotNone(rec)
+        self.assertEqual(rec["salt"], salt)
+        self.assertEqual(rec["verifier"], v)
+        self.assertNotIn("PersistPass#2026!", str(db2.dump_database()))
+        db2.close()
+
+    def test_large_empty_bidirectional_messages_and_nonce_uniqueness(self):
+        u, salt, v = SRPClient.generate_registration_bundle(self.username, self.password)
+        self.db.register_user(u, salt, v)
+        sm = SessionManager()
+        client, _, ok, token, *_ = self._complete_handshake(sm=sm)
+        self.assertTrue(ok)
+
+        # Empty string AEAD roundtrip
+        p_empty = client.encrypt_session_message("")
+        self.assertEqual(sm.decrypt_protected_message(token, p_empty["nonce_hex"], p_empty["ciphertext_hex"]), "")
+
+        # Large 64 KB payload roundtrip (Server -> Client)
+        large_msg = "AegisSRP-Payload-" * 4000
+        p_large = sm.encrypt_protected_message(token, large_msg)
+        self.assertEqual(client.decrypt_session_message(p_large["nonce_hex"], p_large["ciphertext_hex"]), large_msg)
+
+        # 100 consecutive unique 96-bit nonces
+        nonces = set()
+        for i in range(100):
+            p = client.encrypt_session_message(f"msg-{i}")
+            nonces.add(p["nonce_hex"])
+        self.assertEqual(len(nonces), 100)
 
 
 if __name__ == "__main__":
