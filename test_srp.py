@@ -401,16 +401,63 @@ class TestSRP6aComprehensive(unittest.TestCase):
         srp = [r for r in res if r["scheme"].startswith("SRP-6a")][0]
         self.assertGreater(srp["avg_latency_ms"], 0.0)
 
-        # Streamlit AppTest smoke verification
-        try:
-            from streamlit.testing.v1 import AppTest
-            at = AppTest.from_file("app.py", default_timeout=20)
-            at.run()
-            self.assertFalse(at.exception, f"Streamlit app raised exception: {at.exception}")
-        except ImportError:
-            # Fallback syntax/compile check if streamlit.testing is unavailable
-            import py_compile
-            py_compile.compile("app.py", doraise=True)
+        # Streamlit AppTest full UI workflow verification
+        from streamlit.testing.v1 import AppTest
+
+        at = AppTest.from_file("app.py", default_timeout=25)
+        at.run()
+        self.assertFalse(at.exception, f"Initial render raised exception: {at.exception}")
+        self.assertIsNone(at.session_state["authenticated_user"])
+
+        # 1. Sign in via SRP-6a UI form (default demo creds: alice_crypto / ZeroKnowledge2026!)
+        at.button[0].click().run()
+        self.assertFalse(at.exception, f"Login raised exception: {at.exception}")
+        self.assertEqual(at.session_state["authenticated_user"], "alice_crypto")
+        self.assertEqual(at.session_state["nav_section"], "Dashboard")
+
+        # 2. Navigate to Secure Messaging, compose & encrypt a message, test replay & tamper
+        at.sidebar.radio[0].set_value("Secure Messaging").run()
+        self.assertFalse(at.exception, f"Secure Messaging render raised: {at.exception}")
+        at.text_area[0].set_value("End-to-end SaaS UI encrypted test message")
+        # Form submit button inside compose_msg_form
+        at.button(key="FormSubmitter:compose_msg_form-🔒 Encrypt & Send Payload").click().run()
+        self.assertFalse(at.exception, f"Message send raised: {at.exception}")
+        self.assertEqual(len(at.session_state["messages"]), 1)
+        self.assertEqual(at.session_state["messages"][0]["plaintext"], "End-to-end SaaS UI encrypted test message")
+
+        at.button(key="msg_replay_test").click().run()
+        self.assertEqual(at.session_state["messages"][0]["status"], "NONCE REUSE REJECTED")
+        at.button(key="msg_tamper_test").click().run()
+        self.assertIn("REJECTED", at.session_state["messages"][0]["status"])
+
+        # 3. Navigate to Security Center, Research & Evaluation, and Admin Console
+        for view in ["Security Center", "Research & Evaluation", "Admin / Research Console"]:
+            at.sidebar.radio[0].set_value(view).run()
+            self.assertFalse(at.exception, f"{view} raised exception: {at.exception}")
+
+        # 4. Logout returns cleanly to Authentication Portal
+        at.sidebar.button(key="sidebar_logout").click().run()
+        self.assertFalse(at.exception, f"Logout raised exception: {at.exception}")
+        self.assertIsNone(at.session_state["authenticated_user"])
+        self.assertEqual(at.session_state["nav_section"], "Authentication Portal")
+
+    def test_backend_read_only_status_helpers(self):
+        rl = RateLimiter(max_attempts=5, window_seconds=60.0)
+        rl.record_failure("test_u")
+        st_user = rl.get_status("test_u")
+        self.assertEqual(st_user["failed_attempts"], 1)
+        self.assertEqual(st_user["remaining_attempts"], 4)
+        self.assertFalse(st_user["locked"])
+
+        u, salt, v = SRPClient.generate_registration_bundle("status_user", "StrongPass#2026!")
+        self.db.register_user(u, salt, v)
+        sm = SessionManager(default_ttl_seconds=60.0)
+        _, _, ok, token, *_ = self._complete_handshake(username="status_user", password="StrongPass#2026!", sm=sm)
+        self.assertTrue(ok)
+        summaries = sm.get_active_sessions_summary()
+        self.assertEqual(len(summaries), 1)
+        self.assertEqual(summaries[0]["username"], "status_user")
+        self.assertNotIn(token, str(summaries))
 
 
 if __name__ == "__main__":

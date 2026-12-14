@@ -39,7 +39,7 @@ pip install -r requirements.txt
 
 ### 3. Execution Guide
 
-#### A. Run Automated Unit & Integration Tests (14 Tests)
+#### A. Run Automated Unit & Integration Tests (15 Tests)
 ```powershell
 python test_srp.py
 ```
@@ -55,21 +55,21 @@ python run_experiments_and_output.py
 ```
 Outputs generated: `results_summary.json`, `benchmark_results.csv`, `attack_simulation_results.csv`.
 
-#### D. Launch the Interactive Streamlit Research Dashboard
+#### D. Launch the AegisSRP Cybersecurity Application
 ```powershell
 python -m streamlit run app.py
 ```
 Open in browser: `http://localhost:8501`
 
-**Dashboard Walkthrough (Demo Credentials):**
+**Application Walkthrough (Demo Credentials):**
 - Strong demo account: `alice_crypto` / `ZeroKnowledge2026!`
 - Weak password demo account (for offline dictionary test): `bob_weak` / `password`
-1. **Tab 1 (`Overview & Protocol`):** Protocol flow diagram and aPAKE vs ZKP overview.
-2. **Tab 2 (`Auth, Handshake & Messaging`):** Register new users, execute live SRP-6a handshakes, inspect `A, s, B, u, M1, M2`, simulate wrong passwords or rogue-server `M2` tampering, and test protected AES-GCM-256 messaging (including nonce replay & ciphertext bit-flip checks).
-3. **Tab 3 (`Verifier DB Inspection`):** Inspect the live SQLite `users` table (`salt_hex`, `verifier_hex`).
-4. **Tab 4 (`Attack Simulation Lab`):** Execute all 12 security validation scenarios and offline dictionary tests.
-5. **Tab 5 (`Performance Benchmarks`):** Run 40–100 trial CPU benchmarks and download CSV/JSON results.
-6. **Tab 6 (`Security Audit & Findings`):** Audited research findings, limitations, and Viva-Voce Q&A.
+1. **Authentication Portal (Entry Screen):** Dark-navy SaaS Sign In & Create Account experience powered by SRP-6a.
+2. **User Dashboard:** Post-login workspace displaying mutual verification status, live session TTL, security posture, and real-time authentication activity.
+3. **Secure Messaging:** Interactive bidirectional **AES-GCM-256** encrypted messaging with clear plaintext vs. wire ciphertext separation plus live nonce-replay and ciphertext-tamper verification.
+4. **Security Center:** Active session management, sliding-window rate-limiter status, filtered security alerts, and cryptographic configuration.
+5. **Research & Evaluation:** Dedicated evaluation workspace housing the Handshake Inspector, 12-Scenario Attack Simulation Lab, 40-Trial Benchmarks, and audited research docs.
+6. **Admin / Research Console:** Sanitized verifier database inspection, experiment artifacts (`results_summary.json`), and live system activity log.
 
 ---
 
@@ -82,8 +82,10 @@ Open in browser: `http://localhost:8501`
 | `srp_server.py` | `SRPDatabase`, `RateLimiter`, `SessionManager`, `SRPServerSession` with anti-enumeration & protected routes |
 | `attack_simulator.py` | 12 independent adversarial validation scenarios |
 | `benchmark.py` | 40-trial statistical CPU latency benchmarks with CSV export |
-| `app.py` | 6-tab Streamlit cybersecurity research dashboard |
-| `test_srp.py` | 14 unit, cryptographic vector, concurrency, security, and UI integration tests |
+| `app.py` | AegisSRP cybersecurity SaaS application (Auth Portal, Dashboard, Secure Messaging, Security Center, Research & Evaluation, Admin Console) |
+| `ui_styles.py` | Dark-navy cybersecurity SaaS CSS theme, KPI cards, status badges, and message cards |
+| `.streamlit/config.toml` | Native dark-mode theme configuration for Streamlit widgets |
+| `test_srp.py` | 15 unit, cryptographic vector, concurrency, security, and end-to-end UI workflow tests |
 | `run_attack_tests.py` | Standalone runner for the 12-scenario attack suite |
 | `run_experiments_and_output.py` | Reproducible experiment runner generating JSON & CSV artifacts |
 | `results_summary.json` | Full empirical results (protocol checks, 12 attack scenarios, 40-trial benchmarks) |

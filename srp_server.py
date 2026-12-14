@@ -201,6 +201,35 @@ class RateLimiter:
         with self._lock:
             self._failures.clear()
 
+    def get_status(self, username: Optional[str] = None) -> Dict[str, Any]:
+        """Return sanitized read-only rate-limiter status for UI monitoring."""
+        now = time.monotonic()
+        with self._lock:
+            if username is not None:
+                dq = self._prune(username, now)
+                used = len(dq)
+                return {
+                    "username": username,
+                    "failed_attempts": used,
+                    "max_attempts": self.max_attempts,
+                    "remaining_attempts": max(0, self.max_attempts - used),
+                    "locked": used >= self.max_attempts,
+                    "window_seconds": self.window_seconds,
+                }
+            active = {}
+            for uname in list(self._failures.keys()):
+                dq = self._prune(uname, now)
+                if dq:
+                    active[uname] = len(dq)
+                else:
+                    self._failures.pop(uname, None)
+            return {
+                "max_attempts": self.max_attempts,
+                "window_seconds": self.window_seconds,
+                "tracked_identities": active,
+                "locked_count": sum(1 for c in active.values() if c >= self.max_attempts),
+            }
+
 
 @dataclass
 class SessionRecord:
@@ -282,6 +311,33 @@ class SessionManager:
                 record.seen_peer_nonces.clear()
                 return True
         return False
+
+    def get_active_sessions_summary(self) -> List[Dict[str, Any]]:
+        """Return sanitized active session metadata (never exposes tokens or keys)."""
+        now = time.time()
+        summaries: List[Dict[str, Any]] = []
+        with self._lock:
+            expired_keys = [
+                h for h, r in self._sessions.items() if r.revoked or now > r.expires_at
+            ]
+            for h in expired_keys:
+                rec = self._sessions.pop(h, None)
+                if rec:
+                    rec.revoked = True
+                    rec.aes_key = b""
+            for h, r in self._sessions.items():
+                summaries.append(
+                    {
+                        "session_id": h[:12] + "...",
+                        "username": r.username,
+                        "created_at": r.created_at,
+                        "expires_at": r.expires_at,
+                        "ttl_remaining_s": max(0, int(r.expires_at - now)),
+                        "messages_sent": len(r.used_nonces),
+                        "messages_received": len(r.seen_peer_nonces),
+                    }
+                )
+        return summaries
 
     def decrypt_protected_message(
         self, token: Optional[str], nonce_hex: str, ciphertext_hex: str, aad: Optional[bytes] = None

@@ -49,7 +49,7 @@ python test_srp.py
 
 **Observed Output:**
 ```text
-Ran 14 tests in 12.975s
+Ran 15 tests in 9.787s
 
 OK
 ```
@@ -72,4 +72,5 @@ OK
 | 11 | `test_database_integrity_and_sql_injection_safety` | Parameterized SQL resists `' OR '1'='1` injection; DB dump contains no plaintext passwords | PASS |
 | 12 | `test_concurrent_authentications` | 6-thread concurrent registrations, SRP-6a handshakes, and protected AES-GCM decryptions | PASS |
 | 13 | `test_attack_simulator_12_scenarios` | All 12 adversarial scenarios in `AttackSimulator` pass assertions; honest weak-password crack verified | PASS |
-| 14 | `test_benchmark_and_app_integration` | 5-scheme `AuthBenchmark` execution + Streamlit `AppTest.from_file("app.py")` zero-exception render | PASS |
+| 14 | `test_benchmark_and_app_integration` | 5-scheme `AuthBenchmark` execution + full Streamlit `AppTest` workflow (Sign In, Dashboard, Secure Messaging, Replay/Tamper checks, Security Center, Research, Admin, Logout) | PASS |
+| 15 | `test_backend_read_only_status_helpers` | `RateLimiter.get_status` and `SessionManager.get_active_sessions_summary` sanitized telemetry without exposing secrets | PASS |
