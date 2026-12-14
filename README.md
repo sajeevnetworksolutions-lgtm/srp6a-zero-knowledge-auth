@@ -39,7 +39,7 @@ pip install -r requirements.txt
 
 ### 3. Execution Guide
 
-#### A. Run Automated Unit & Integration Tests (15 Tests)
+#### A. Run Automated Unit & Integration Tests (17 Tests)
 ```powershell
 python test_srp.py
 ```
@@ -85,7 +85,7 @@ Open in browser: `http://localhost:8501`
 | `app.py` | AegisSRP cybersecurity SaaS application (Auth Portal, Dashboard, Secure Messaging, Security Center, Research & Evaluation, Admin Console) |
 | `ui_styles.py` | Dark-navy cybersecurity SaaS CSS theme, KPI cards, status badges, and message cards |
 | `.streamlit/config.toml` | Native dark-mode theme configuration for Streamlit widgets |
-| `test_srp.py` | 15 unit, cryptographic vector, concurrency, security, and end-to-end UI workflow tests |
+| `test_srp.py` | 17 unit, cryptographic vector, persistence, concurrency, AEAD, and end-to-end UI workflow tests |
 | `run_attack_tests.py` | Standalone runner for the 12-scenario attack suite |
 | `run_experiments_and_output.py` | Reproducible experiment runner generating JSON & CSV artifacts |
 | `results_summary.json` | Full empirical results (protocol checks, 12 attack scenarios, 40-trial benchmarks) |
@@ -96,6 +96,11 @@ Open in browser: `http://localhost:8501`
 | `docs/SECURITY_AUDIT_AND_ATTACK_REPORT.md` | Security audit findings & 12-scenario attack report |
 | `docs/BENCHMARK_AND_VALIDATION_REPORT.md` | 40-trial benchmark analysis & test validation report |
 | `docs/ARCHITECTURE_AND_PROTOCOL.md` | System architecture, protocol spec, DB schema, API reference, limitations, & Viva Q&A |
+| `docs/FINAL_QA_TEST_REPORT.md` | Master QA verdict, test matrix, bug fixes, and verified UI screenshots |
+| `docs/SECURITY_TEST_REPORT.md` | Cryptographic/security controls & 12-scenario attack validation report |
+| `docs/END_TO_END_WORKFLOW_REPORT.md` | Live desktop/mobile browser & AppTest workflow verification report |
+| `docs/RESEARCH_AND_BENCHMARK_VALIDATION.md` | Cryptographic parameter validation & 40-trial benchmark reconciliation |
+| `docs/KNOWN_ISSUES_AND_LIMITATIONS.md` | Remaining minor UI items & architectural security limitations |
 
 ---
 
@@ -103,11 +108,11 @@ Open in browser: `http://localhost:8501`
 
 | Authentication Scheme | Measurement Scope | Mean (ms) | Median (ms) | P95 (ms) | Mutual Auth |
 | :--- | :--- | :---: | :---: | :---: | :---: |
-| **HTTP Basic (Plaintext)** | Local CPU Base64 + compare | 0.0059 | 0.0046 | 0.0098 | NO |
-| **Local HMAC Token Check** | Local CPU HMAC-SHA256 only (Non-Network) | 0.0105 | 0.0098 | 0.0135 | Partial |
-| **PBKDF2-HMAC-SHA256 (100k)** | Server CPU hash verify only | 82.15 | 75.19 | 112.75 | NO |
-| **Salted `scrypt` (`N=16384`)** | Server CPU hash verify only | 98.88 | 90.37 | 129.19 | NO |
-| **SRP-6a (2048-bit + SHA-256)** | **Full 2-RTT protocol CPU (Client + Server)** | **43.47** | **41.90** | **51.46** | **YES ($M_1, M_2$)** |
+| **HTTP Basic (Plaintext)** | Local CPU Base64 + compare | 0.0030 | 0.0023 | 0.0044 | NO |
+| **Local HMAC Token Check** | Local CPU HMAC-SHA256 only (Non-Network) | 0.0045 | 0.0044 | 0.0056 | Partial |
+| **PBKDF2-HMAC-SHA256 (100k)** | Server CPU hash verify only | 29.75 | 29.57 | 32.67 | NO |
+| **Salted `scrypt` (`N=16384`)** | Server CPU hash verify only | 35.66 | 35.63 | 38.29 | NO |
+| **SRP-6a (2048-bit + SHA-256)** | **Full 2-RTT protocol CPU (Client + Server)** | **18.01** | **17.69** | **20.30** | **YES ($M_1, M_2$)** |
 
 ---
 
@@ -115,5 +120,5 @@ Open in browser: `http://localhost:8501`
 
 1. **Offline Dictionary Risk on Compromised Verifier DB:** Weak passwords can still be cracked offline from leaked `(s, v)` (~2.63 ms/guess in pure Python, faster in native C/GPU). Pair with strong passphrases or Argon2id client-side key stretching for high-risk deployments.
 2. **TLS Transport Requirement:** Production deployments must run SRP-6a inside TLS 1.3 to protect usernames, salts, and session tokens.
-3. **Pure-Python Arithmetic Overhead:** Pure-Python `pow()` yields ~28–43 ms local CPU handshake latency (`43.47 ms` in the committed 40-trial run) vs ~11.8 ms achievable with native C/OpenSSL/GMP bindings.
+3. **Pure-Python Arithmetic Overhead:** Pure-Python `pow()` yields ~18.01 ms uncontested local CPU handshake latency (up to ~27–43 ms under concurrent load) vs. ~11.8 ms achievable with native C/OpenSSL/GMP bindings.
 4. **In-Memory State:** `RateLimiter` and `SessionManager` are in-process structures suitable for single-node evaluation.
