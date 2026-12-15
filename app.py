@@ -263,10 +263,10 @@ with st.sidebar:
     st.markdown(
         f"""
         <div style="display:flex;align-items:center;gap:0.65rem;padding:0.25rem 0 0.75rem 0;">
-            <div style="width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#2563EB,#06B6D4);display:flex;align-items:center;justify-content:center;font-size:1.15rem;box-shadow:0 4px 14px rgba(6,182,212,0.35);">🛡️</div>
+            <div style="width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#2563EB,#0284C7);display:flex;align-items:center;justify-content:center;font-size:1.15rem;box-shadow:0 4px 12px rgba(37,99,235,0.22);">🛡️</div>
             <div>
-                <div style="font-weight:700;font-size:1.08rem;color:#F8FAFC;line-height:1.1;">AegisSRP</div>
-                <div style="font-size:0.72rem;color:#38BDF8;letter-spacing:0.05em;">ZERO-EXPOSURE IAM</div>
+                <div style="font-weight:700;font-size:1.08rem;color:#0F172A;line-height:1.1;">AegisSRP</div>
+                <div style="font-size:0.72rem;color:#0284C7;font-weight:600;letter-spacing:0.05em;">ZERO-EXPOSURE IAM</div>
             </div>
         </div>
         """,
@@ -279,12 +279,12 @@ with st.sidebar:
         initials = active_session.username[:2].upper()
         st.markdown(
             f"""
-            <div style="background:#111B30;border:1px solid rgba(16,185,129,0.35);border-radius:12px;padding:0.85rem;margin-bottom:0.85rem;">
+            <div style="background:#ECFDF5;border:1px solid #A7F3D0;border-radius:12px;padding:0.85rem;margin-bottom:0.85rem;">
                 <div style="display:flex;align-items:center;gap:0.65rem;">
-                    <div style="width:34px;height:34px;border-radius:50%;background:rgba(16,185,129,0.18);border:1px solid #10B981;display:flex;align-items:center;justify-content:center;font-weight:700;color:#34D399;font-size:0.82rem;">{initials}</div>
+                    <div style="width:34px;height:34px;border-radius:50%;background:#D1FAE5;border:1px solid #10B981;display:flex;align-items:center;justify-content:center;font-weight:700;color:#047857;font-size:0.82rem;">{initials}</div>
                     <div style="overflow:hidden;">
-                        <div style="font-weight:600;font-size:0.9rem;color:#F8FAFC;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{active_session.username}</div>
-                        <div style="font-size:0.74rem;color:#34D399;">● Mutual Session ({mins}m {secs}s)</div>
+                        <div style="font-weight:600;font-size:0.9rem;color:#0F172A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{active_session.username}</div>
+                        <div style="font-size:0.74rem;color:#047857;font-weight:600;">● Mutual Session ({mins}m {secs}s)</div>
                     </div>
                 </div>
             </div>
@@ -302,9 +302,9 @@ with st.sidebar:
     else:
         st.markdown(
             """
-            <div style="background:#0F172A;border:1px solid rgba(148,163,184,0.18);border-radius:10px;padding:0.75rem;margin-bottom:0.85rem;">
-                <div style="font-size:0.78rem;color:#94A3B8;">Identity Status</div>
-                <div style="font-size:0.88rem;font-weight:600;color:#E2E8F0;margin-top:0.15rem;">○ Unauthenticated</div>
+            <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:10px;padding:0.75rem;margin-bottom:0.85rem;box-shadow:0 2px 6px rgba(15,23,42,0.03);">
+                <div style="font-size:0.78rem;color:#64748B;">Identity Status</div>
+                <div style="font-size:0.88rem;font-weight:600;color:#0F172A;margin-top:0.15rem;">○ Unauthenticated</div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -336,8 +336,8 @@ with st.sidebar:
     st.divider()
     st.markdown(
         """
-        <div style="font-size:0.76rem;color:#64748B;line-height:1.55;">
-            <strong style="color:#94A3B8;">Cryptographic Suite</strong><br>
+        <div style="font-size:0.76rem;color:#475569;line-height:1.55;">
+            <strong style="color:#0F172A;">Cryptographic Suite</strong><br>
             • RFC 5054 2048-bit Group<br>
             • SHA-256 + HKDF-SHA256<br>
             • AES-GCM-256 (96-bit Nonce)
@@ -368,27 +368,27 @@ def render_auth_portal() -> None:
                 <h1 style="margin:0.85rem 0 0.55rem 0;font-size:2.05rem;line-height:1.18;">
                     Zero-Exposure Identity &amp; Encrypted Messaging
                 </h1>
-                <p style="color:#94A3B8;font-size:0.98rem;line-height:1.6;margin-bottom:1.25rem;">
+                <p style="color:#475569;font-size:0.98rem;line-height:1.6;margin-bottom:1.25rem;">
                     Authenticate without transmitting passwords or password-equivalent hashes.
                     Both client and server mutually prove knowledge via 2048-bit finite-field cryptography
                     and establish an end-to-end encrypted AES-GCM-256 session.
                 </p>
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;margin-top:0.5rem;">
-                    <div style="background:rgba(15,23,42,0.75);border:1px solid rgba(148,163,184,0.16);border-radius:10px;padding:0.8rem;">
-                        <div style="color:#38BDF8;font-weight:600;font-size:0.86rem;">Zero Wire Secret</div>
-                        <div style="color:#94A3B8;font-size:0.79rem;margin-top:0.2rem;">Plaintext P and exponent x never leave the client.</div>
+                    <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:10px;padding:0.8rem;box-shadow:0 2px 6px rgba(15,23,42,0.03);">
+                        <div style="color:#0284C7;font-weight:600;font-size:0.86rem;">Zero Wire Secret</div>
+                        <div style="color:#475569;font-size:0.79rem;margin-top:0.2rem;">Plaintext P and exponent x never leave the client.</div>
                     </div>
-                    <div style="background:rgba(15,23,42,0.75);border:1px solid rgba(148,163,184,0.16);border-radius:10px;padding:0.8rem;">
-                        <div style="color:#34D399;font-weight:600;font-size:0.86rem;">Mutual Proof (M1 / M2)</div>
-                        <div style="color:#94A3B8;font-size:0.79rem;margin-top:0.2rem;">Detects rogue phishing servers &amp; MitM tampering.</div>
+                    <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:10px;padding:0.8rem;box-shadow:0 2px 6px rgba(15,23,42,0.03);">
+                        <div style="color:#047857;font-weight:600;font-size:0.86rem;">Mutual Proof (M1 / M2)</div>
+                        <div style="color:#475569;font-size:0.79rem;margin-top:0.2rem;">Detects rogue phishing servers &amp; MitM tampering.</div>
                     </div>
-                    <div style="background:rgba(15,23,42,0.75);border:1px solid rgba(148,163,184,0.16);border-radius:10px;padding:0.8rem;">
-                        <div style="color:#60A5FA;font-weight:600;font-size:0.86rem;">Verifier-Only Storage</div>
-                        <div style="color:#94A3B8;font-size:0.79rem;margin-top:0.2rem;">Server stores only (s, v = g^x mod N); blocks direct impersonation.</div>
+                    <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:10px;padding:0.8rem;box-shadow:0 2px 6px rgba(15,23,42,0.03);">
+                        <div style="color:#1D4ED8;font-weight:600;font-size:0.86rem;">Verifier-Only Storage</div>
+                        <div style="color:#475569;font-size:0.79rem;margin-top:0.2rem;">Server stores only (s, v = g^x mod N); blocks direct impersonation.</div>
                     </div>
-                    <div style="background:rgba(15,23,42,0.75);border:1px solid rgba(148,163,184,0.16);border-radius:10px;padding:0.8rem;">
-                        <div style="color:#FBBF24;font-weight:600;font-size:0.86rem;">AEAD &amp; Rate Guard</div>
-                        <div style="color:#94A3B8;font-size:0.79rem;margin-top:0.2rem;">HKDF-SHA256 keys, 96-bit unique nonces, and lockout guard.</div>
+                    <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:10px;padding:0.8rem;box-shadow:0 2px 6px rgba(15,23,42,0.03);">
+                        <div style="color:#B45309;font-weight:600;font-size:0.86rem;">AEAD &amp; Rate Guard</div>
+                        <div style="color:#475569;font-size:0.79rem;margin-top:0.2rem;">HKDF-SHA256 keys, 96-bit unique nonces, and lockout guard.</div>
                     </div>
                 </div>
             </div>
@@ -553,7 +553,7 @@ def render_user_dashboard() -> None:
                 <div class="crypto-spec-row"><span class="crypto-spec-key">Session Digest ID</span><span class="crypto-spec-val">{token_digest}...</span></div>
                 <div class="crypto-spec-row"><span class="crypto-spec-key">Issued At</span><span class="crypto-spec-val">{created_str}</span></div>
                 <div class="crypto-spec-row"><span class="crypto-spec-key">Expires At</span><span class="crypto-spec-val">{exp_str} ({ttl_rem}s remaining)</span></div>
-                <div class="crypto-spec-row" style="border-bottom:none;"><span class="crypto-spec-key">Ephemeral Secrets (a, b, S, P)</span><span class="crypto-spec-val" style="color:#34D399;">Scrubbed after handshake</span></div>
+                <div class="crypto-spec-row" style="border-bottom:none;"><span class="crypto-spec-key">Ephemeral Secrets (a, b, S, P)</span><span class="crypto-spec-val" style="color:#047857;font-weight:600;">Scrubbed after handshake</span></div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -902,10 +902,10 @@ def render_research_and_evaluation() -> None:
                     f"""
                     <div class="msg-card">
                         <div style="display:flex;justify-content:space-between;align-items:center;">
-                            <strong style="color:#F8FAFC;">{item['step']}</strong>
+                            <strong style="color:#0F172A;">{item['step']}</strong>
                             {render_badge(item['direction'], "blue")}
                         </div>
-                        <div style="color:#CBD5E1;font-size:0.88rem;margin-top:0.35rem;">{item['detail']}</div>
+                        <div style="color:#334155;font-size:0.88rem;margin-top:0.35rem;">{item['detail']}</div>
                         <div class="msg-wire">{item['wire']}</div>
                     </div>
                     """,

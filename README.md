@@ -110,6 +110,7 @@ Open in browser: `http://localhost:8501`
 | `AegisSRP_MTech_Project_Presentation.pptx` | Editable 15-slide M.Tech cybersecurity presentation deck with speaker notes |
 | `AegisSRP_MTech_Project_Presentation.pdf` | PDF export of the 15-slide presentation deck |
 | `INSTALLATION_GUIDE.md` | Cross-platform setup, verification, and offline portability instructions |
+| `AegisSRP_Laptop_Setup_and_User_Manual.pdf` | Formatted 3-page PDF manual for laptop setup, offline install & UI operations |
 
 ---
 
