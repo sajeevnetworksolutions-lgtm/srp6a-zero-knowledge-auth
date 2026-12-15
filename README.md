@@ -101,6 +101,15 @@ Open in browser: `http://localhost:8501`
 | `docs/END_TO_END_WORKFLOW_REPORT.md` | Live desktop/mobile browser & AppTest workflow verification report |
 | `docs/RESEARCH_AND_BENCHMARK_VALIDATION.md` | Cryptographic parameter validation & 40-trial benchmark reconciliation |
 | `docs/KNOWN_ISSUES_AND_LIMITATIONS.md` | Remaining minor UI items & architectural security limitations |
+| `docs/TECHNICAL_EXPLANATION.md` | Complete M.Tech technical methodology, SRP-6a math, HKDF, & AES-GCM |
+| `docs/PROJECT_DEMONSTRATION_GUIDE.md` | Step-by-step AegisSRP live UI walkthrough and inspection guide |
+| `docs/DEMONSTRATION_SCRIPT.md` | 10–15 minute live evaluation & panel demonstration script |
+| `docs/MTECH_VIVA_QUESTIONS.md` | 65 M.Tech viva-voce technical questions and verified answers |
+| `docs/PROJECT_PRESENTATION_OUTLINE.md` | 15-slide academic presentation blueprint |
+| `docs/screenshots/` | Verified UI screenshots (`auth_portal.png`, `user_dashboard.png`, `secure_messaging_aead.png`) |
+| `AegisSRP_MTech_Project_Presentation.pptx` | Editable 15-slide M.Tech cybersecurity presentation deck with speaker notes |
+| `AegisSRP_MTech_Project_Presentation.pdf` | PDF export of the 15-slide presentation deck |
+| `INSTALLATION_GUIDE.md` | Cross-platform setup, verification, and offline portability instructions |
 
 ---
 
